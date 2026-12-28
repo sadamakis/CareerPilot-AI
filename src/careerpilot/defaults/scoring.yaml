@@ -1,0 +1,109 @@
+# Matching rules. Nothing here is specific to a candidate.
+# A candidate's profile can override any key under `scoring:`; mappings merge, lists replace.
+
+# Relative importance. A dimension the candidate has no preference about is left out.
+weights:
+  title: 12
+  leadership: 15
+  seniority: 10
+  experience: 10
+  skills: 15
+  industry: 6
+  requirements: 16
+  compensation: 8
+  location: 6
+  employment_type: 2
+
+# Score used when a posting does not say. Neutral, so silence neither helps nor hurts;
+# it lowers `confidence` instead.
+unknown_score: 0.5
+
+# Confidence multiplier for snippets and leads.
+incomplete_description_factor: 0.5
+
+caps:
+  blocked: 35
+  mandatory_missing: 72
+
+recommendation:
+  strong: 80
+  good: 68
+  possible: 50
+  # A "strong" recommendation also needs this much of the evidence to be known.
+  strong_minimum_confidence: 0.6
+
+requirement_credit:
+  met: 1.0
+  transferable: 0.6
+  uncertain: 0.5
+  missing: 0.0
+
+# Lowest to highest.
+levels:
+  - intern
+  - junior
+  - mid
+  - senior
+  - lead
+  - manager
+  - senior_manager
+  - director
+  - senior_director
+  - vp
+  - svp
+  - c_level
+
+# First match wins, so exceptions come before the general case.
+title_levels:
+  - {level: mid, pattern: 'chief of staff'}
+  - {level: c_level, pattern: '\bchief\b.*\bofficer\b|\bc(e|t|i|f|o|d|m|r|p|h)o\b'}
+  - {level: manager, pattern: 'assistant vice president|\bavp\b'}
+  - {level: svp, pattern: '(senior|sr\.?|executive) (vice president|vp)|\b[se]vp\b'}
+  - {level: vp, pattern: 'vice president|\bvp\b'}
+  - {level: senior_director, pattern: '(senior|sr\.?|managing) director'}
+  - {level: senior_manager, pattern: '(associate|assistant) director'}
+  - {level: director, pattern: '\bdirector\b|\bhead\b'}
+  # "Manager" in these titles names what is managed, not people.
+  - {level: senior, pattern: '(senior|sr\.?|principal|lead)\b.*\b(product|project|program|account|case|relationship|customer success|community|content|portfolio) manager'}
+  - {level: mid, pattern: '\b(product|project|program|account|case|relationship|customer success|community|content|portfolio) manager'}
+  - {level: senior_manager, pattern: '(senior|sr\.?|group) .*\bmanager\b|(senior|sr\.?) manager'}
+  - {level: manager, pattern: '\bmanager\b|\bsupervisor\b'}
+  - {level: lead, pattern: '\b(lead|principal|staff|distinguished|fellow|architect)\b'}
+  - {level: senior, pattern: '\b(senior|sr\.?|iii|iv)\b'}
+  - {level: intern, pattern: '\bintern(ship)?\b|\bco-op\b'}
+  - {level: junior, pattern: '\b(junior|jr\.?|entry[- ]level|associate|trainee|graduate)\b'}
+default_level: mid
+
+leadership:
+  # Distinct signals needed to call a role people leadership. One is enough if the title
+  # itself is at `title_level` or above.
+  signals_needed: 2
+  title_level: manager
+  # A plain role below this level with no leadership signals is an individual contributor.
+  individual_below: lead
+  signals:
+    direct reports: '\bdirect reports?\b'
+    people management: '\bpeople (management|manager|leader|leadership)\b|\bline management\b|\bmanagers? of managers\b'
+    manages staff: '\b(manag(e|es|ing)|supervis(e|es|ing)|hir(e|es|ing)|recruit(ing)?)\b((?!\b(with|for|from|to|across|alongside)\b)[^.\n]){0,45}\b(teams?|staff|managers|analysts|engineers|scientists|developers|employees)\b'
+    leads a team: '\b(lead(s|ing)?|build(s|ing)?|grow(s|ing)?|oversee(s|ing)?|develop(s|ing)?|direct(s|ing)?)\b (and \w+ )?(a|an|the|our|your)?\s?((?!(with|for|from|to|in|on|of|across)\b)[\w-]+ ){0,4}(team|department|function|organization)\b'
+    performance reviews: '\bperformance (reviews?|evaluations?|appraisals?)\b'
+    budget or P&L: '\bp&l\b|\bbudget(s|ary)?\b[^.\n]{0,30}\b(own|owner|ownership|responsib\w+|accountab\w+|management|oversight)|\b(own|manage)s?\b[^.\n]{0,30}\bbudgets?\b'
+  individual_signals:
+    says individual contributor: '\b(this|it) (is|will be)\b[^.\n]{0,40}\bindividual[- ]contributor\b|\b(work|serv|operat|function)\w*( \w+)? as an? (\w+ )?individual[- ]contributor\b|\bindividual[- ]contributor (role|position|job)\b|\(individual[- ]contributor\)|\bIC (role|position)\b'
+    no direct reports: '\b(no|without|not have( any)?|zero) direct reports\b'
+    no people management: '\b(no|not a|without) (people|line)[- ]manage\w+\b'
+
+degrees:
+  secondary: 'high school|\bGED\b'
+  associate: "associate(?:'s|’s|s)? degree"
+  bachelor: "bachelor|\\bB\\.?[SA]\\.?(?=[ ,/)]|$)|undergraduate degree|\\bcollege degree\\b"
+  master: "\\bmaster(?:'s|’s|s| of)\\b|\\bM\\.?S\\.?(?=[ ,/)]|$)|\\bMBA\\b|graduate degree|advanced degree"
+  doctorate: '\bph\.?d\b|\bdoctora(te|l)\b'
+
+# Used to compare pay quoted for different periods.
+annual_hours: 2080
+annual_days: 260
+
+# Used only to notice that a posting is limited to somewhere the candidate has not listed.
+# A country is ignored when the location also names one of the candidate's regions.
+countries: [Argentina, Australia, Austria, Belgium, Brazil, Canada, Chile, China, Colombia, Costa Rica, Czech Republic, Denmark, Egypt, Finland, France, Germany, Greece, Hong Kong, Hungary, India, Indonesia, Ireland, Israel, Italy, Japan, Kenya, Malaysia, Mexico, Netherlands, New Zealand, Nigeria, Norway, Pakistan, Philippines, Poland, Portugal, Romania, Saudi Arabia, Singapore, South Africa, South Korea, Spain, Sweden, Switzerland, Taiwan, Thailand, Turkey, UAE, UK, United Arab Emirates, United Kingdom, United States, US, USA, Vietnam]

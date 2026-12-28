@@ -1,0 +1,56 @@
+# Vocabulary for recognizing skills in job descriptions. A candidate's own skills are always
+# recognized too, listed here or not. Skills in the same group count as transferable.
+# Entry forms:  Name   |   Name: [alias, alias]
+# Names in `case_sensitive` are also ordinary English words.
+
+case_sensitive: [Excel, Go, Spark, Access, Rust, Swift, Word, Tableau, Snowflake, Looker, React, Express, Chef, Puppet, Oracle, Workday, Epic, Lean, Agile, Scrum, SAS]
+
+groups:
+  statistical_programming: [Python, R, SAS, SPSS, Stata, MATLAB, Julia]
+  data_querying: [SQL, {T-SQL: [TSQL, Transact-SQL]}, PL/SQL, HiveQL]
+  relational_databases: [Oracle, {SQL Server: [MSSQL, Microsoft SQL Server]}, {PostgreSQL: [Postgres]}, MySQL, SQLite, Teradata, DB2]
+  data_platforms: [Snowflake, BigQuery, Redshift, Databricks, {Synapse: [Azure Synapse]}, Hadoop, Spark, Hive]
+  data_pipelines: [Airflow, dbt, Informatica, SSIS, Talend, Fivetran, Kafka, ETL]
+  business_intelligence: [Tableau, {Power BI: [PowerBI]}, Looker, Qlik, MicroStrategy, SSRS, Cognos]
+  spreadsheets: [{Excel: [Microsoft Excel]}, Google Sheets, VBA]
+  machine_learning: [{machine learning: [ML]}, {deep learning: [neural networks]}, TensorFlow, PyTorch, {scikit-learn: [sklearn]}, XGBoost, predictive modeling, {natural language processing: [NLP]}]
+  generative_ai: [{generative AI: [GenAI, gen AI]}, {large language models: [LLM, LLMs]}, prompt engineering, {retrieval-augmented generation: [RAG]}, LangChain, AI agents]
+  cloud: [{AWS: [Amazon Web Services]}, Azure, {GCP: [Google Cloud]}]
+  general_programming: [Java, C++, C#, Go, Rust, Scala, Kotlin, Swift, Ruby, PHP]
+  web_development: [JavaScript, TypeScript, React, Angular, Vue, Node.js, HTML, CSS, Django, Flask, FastAPI]
+  infrastructure: [Docker, {Kubernetes: [k8s]}, Terraform, Ansible, Jenkins, CI/CD, Linux]
+  version_control: [Git, GitHub, GitLab, Bitbucket]
+  delivery_methods: [Agile, Scrum, Kanban, SAFe, Waterfall, Lean, Six Sigma]
+  delivery_tools: [Jira, Confluence, Asana, Microsoft Project]
+  experimentation: [A/B testing, {causal inference: []}, experimental design, econometrics]
+  forecasting: [forecasting, time series, demand planning]
+  risk: [credit risk, market risk, operational risk, model risk, fraud detection, stress testing]
+  data_governance: [data governance, data quality, master data management, data lineage, metadata management]
+  crm: [Salesforce, HubSpot, Dynamics 365, Zoho]
+  erp: [SAP, Workday, NetSuite, PeopleSoft, Oracle EBS]
+  marketing: [SEO, SEM, Google Analytics, Marketo, email marketing, paid media, content strategy]
+  finance: [financial modeling, {FP&A: [financial planning and analysis]}, GAAP, IFRS, valuation, financial reporting, budgeting]
+  human_resources: [talent acquisition, employee relations, compensation and benefits, HRIS, onboarding]
+  operations: [supply chain, procurement, logistics, inventory management, process improvement]
+  sales: [business development, account management, pipeline management, negotiation]
+  healthcare: [Epic, Cerner, HIPAA, HL7, FHIR, clinical trials, patient care]
+  design: [Figma, Sketch, Adobe XD, UX research, wireframing, prototyping]
+  security: [penetration testing, SIEM, incident response, vulnerability management, NIST, ISO 27001]
+
+certifications:
+  - PMP
+  - CPA
+  - CFA
+  - FRM
+  - CISSP
+  - CISM
+  - CISA
+  - SHRM-CP
+  - SHRM-SCP
+  - PHR
+  - RN
+  - CSM
+  - ITIL
+  - Six Sigma Black Belt
+  - Six Sigma Green Belt
+  - AWS Certified

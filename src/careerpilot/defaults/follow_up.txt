@@ -1,0 +1,7 @@
+Dear Hiring Team,
+
+I applied for the $title position at $company on $date and remain very interested. Could you tell me whether there is any news about my application?
+
+Thank you for your time.
+
+Sincerely, $name

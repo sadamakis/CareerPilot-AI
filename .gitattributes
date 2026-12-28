@@ -1,0 +1,2 @@
+# Windows only runs these files reliably with its own line ends.
+*.cmd text eol=crlf

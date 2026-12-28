@@ -1,0 +1,350 @@
+{
+ "id": 501,
+ "internal_job_id": 900,
+ "requisition_id": "REQ-9",
+ "title": "Director, Analytics",
+ "company_name": "Fictional Employer",
+ "location": {
+  "name": "Remote - US"
+ },
+ "absolute_url": "https://boards.greenhouse.io/fictional/jobs/501",
+ "content": "&lt;p&gt;A fictional job.&lt;/p&gt;",
+ "first_published": "2026-01-05T09:00:00-05:00",
+ "questions": [
+  {
+   "label": "First Name",
+   "required": true,
+   "description": null,
+   "fields": [
+    {
+     "name": "first_name",
+     "type": "input_text",
+     "values": []
+    }
+   ]
+  },
+  {
+   "label": "Last Name",
+   "required": true,
+   "description": null,
+   "fields": [
+    {
+     "name": "last_name",
+     "type": "input_text",
+     "values": []
+    }
+   ]
+  },
+  {
+   "label": "Email",
+   "required": true,
+   "description": null,
+   "fields": [
+    {
+     "name": "email",
+     "type": "input_text",
+     "values": []
+    }
+   ]
+  },
+  {
+   "label": "Resume/CV",
+   "required": true,
+   "description": null,
+   "fields": [
+    {
+     "name": "resume",
+     "type": "input_file",
+     "values": []
+    },
+    {
+     "name": "resume_text",
+     "type": "textarea",
+     "values": []
+    }
+   ]
+  },
+  {
+   "label": "Cover Letter",
+   "required": false,
+   "description": null,
+   "fields": [
+    {
+     "name": "cover_letter",
+     "type": "input_file",
+     "values": []
+    }
+   ]
+  },
+  {
+   "label": "LinkedIn Profile\n",
+   "required": false,
+   "description": null,
+   "fields": [
+    {
+     "name": "question_5",
+     "type": "input_text",
+     "values": []
+    }
+   ]
+  },
+  {
+   "label": "Are you authorized to work in the United States?*",
+   "required": true,
+   "description": null,
+   "fields": [
+    {
+     "name": "question_6",
+     "type": "multi_value_single_select",
+     "values": [
+      {
+       "label": "Yes",
+       "value": 1
+      },
+      {
+       "label": "No",
+       "value": 0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "label": "Do you require sponsorship to work in Canada?",
+   "required": true,
+   "description": null,
+   "fields": [
+    {
+     "name": "question_7",
+     "type": "multi_value_single_select",
+     "values": [
+      {
+       "label": "Yes",
+       "value": 1
+      },
+      {
+       "label": "No",
+       "value": 0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "label": "Are you authorized to work in the country where this role is located?",
+   "required": true,
+   "description": null,
+   "fields": [
+    {
+     "name": "question_8",
+     "type": "multi_value_single_select",
+     "values": [
+      {
+       "label": "Yes",
+       "value": 1
+      },
+      {
+       "label": "No",
+       "value": 0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "label": "Have you previously been employed by Fictional Employer?",
+   "required": true,
+   "description": null,
+   "fields": [
+    {
+     "name": "question_9",
+     "type": "multi_value_single_select",
+     "values": [
+      {
+       "label": "Yes",
+       "value": 1
+      },
+      {
+       "label": "No",
+       "value": 0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "label": "I acknowledge that my data is processed as described in the Privacy Notice.",
+   "required": true,
+   "description": null,
+   "fields": [
+    {
+     "name": "question_10",
+     "type": "multi_value_single_select",
+     "values": [
+      {
+       "label": "Confirmed",
+       "value": 1
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "label": "Who is your current or previous employer?",
+   "required": true,
+   "description": null,
+   "fields": [
+    {
+     "name": "question_11",
+     "type": "input_text",
+     "values": []
+    }
+   ]
+  },
+  {
+   "label": "Which languages do you speak fluently?",
+   "required": true,
+   "description": null,
+   "fields": [
+    {
+     "name": "question_12",
+     "type": "multi_value_multi_select",
+     "values": [
+      {
+       "label": "English",
+       "value": 1
+      },
+      {
+       "label": "French",
+       "value": 2
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "label": "Do not use ChatGPT or AI-generated content in your answers. Do you agree?",
+   "required": true,
+   "description": null,
+   "fields": [
+    {
+     "name": "question_13",
+     "type": "multi_value_single_select",
+     "values": [
+      {
+       "label": "Yes",
+       "value": 1
+      },
+      {
+       "label": "No",
+       "value": 0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "label": "Website",
+   "required": false,
+   "description": null,
+   "fields": [
+    {
+     "name": "question_14",
+     "type": "input_text",
+     "values": []
+    }
+   ]
+  }
+ ],
+ "location_questions": [
+  {
+   "label": "Longitude",
+   "required": true,
+   "description": null,
+   "fields": [
+    {
+     "name": "longitude",
+     "type": "input_hidden",
+     "values": []
+    }
+   ]
+  },
+  {
+   "label": "Latitude",
+   "required": true,
+   "description": null,
+   "fields": [
+    {
+     "name": "latitude",
+     "type": "input_hidden",
+     "values": []
+    }
+   ]
+  },
+  {
+   "label": "Location",
+   "required": true,
+   "description": null,
+   "fields": [
+    {
+     "name": "location",
+     "type": "input_text",
+     "values": []
+    }
+   ]
+  }
+ ],
+ "compliance": [
+  {
+   "type": "eeoc",
+   "description": "",
+   "questions": [
+    {
+     "label": "VeteranStatus",
+     "required": false,
+     "description": null,
+     "fields": [
+      {
+       "name": "veteran_status",
+       "type": "multi_value_single_select",
+       "values": [
+        {
+         "label": "I don't wish to answer",
+         "value": "3"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "demographic_questions": {
+  "header": "Survey",
+  "description": "",
+  "questions": [
+   {
+    "id": 77,
+    "label": "How do you identify?",
+    "required": false,
+    "type": "multi_value_multi_select",
+    "answer_options": [
+     {
+      "id": 1,
+      "label": "I prefer not to say",
+      "free_form": false
+     }
+    ]
+   }
+  ]
+ },
+ "data_compliance": [
+  {
+   "type": "gdpr",
+   "requires_consent": true,
+   "requires_processing_consent": true,
+   "requires_retention_consent": false,
+   "retention_period": 365
+  }
+ ]
+}

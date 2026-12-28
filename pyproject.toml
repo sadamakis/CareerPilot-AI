@@ -1,0 +1,52 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "careerpilot"
+version = "0.1.0"
+description = "Reusable, candidate-agnostic recruitment agent: discover, evaluate, authorize, apply, track."
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.16",
+    "beautifulsoup4>=4.12",
+    "httpx>=0.28",
+    "keyring>=25",
+    "openpyxl>=3.1.5",
+    "pandas>=2.3",
+    "platformdirs>=4.3",
+    "playwright>=1.55",
+    "pydantic>=2.11",
+    "pypdf>=5",
+    "python-docx>=1.2",
+    "pyyaml>=6",
+    "sqlalchemy>=2.0.40",
+    "streamlit>=1.50",
+    "truststore>=0.10",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.12"]
+
+[project.scripts]
+careerpilot = "careerpilot.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/careerpilot"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -m 'not acceptance'"
+markers = ["acceptance: the full simulated campaign; takes about 35 minutes"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/careerpilot/automation/forms.py" = ["E501"]  # Embedded JavaScript.
+"src/careerpilot/automation/testsite.py" = ["E501"]  # Embedded web pages.
+"tests/*" = ["E501"]  # Real wordings in tables.

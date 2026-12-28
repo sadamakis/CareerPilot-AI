@@ -1,0 +1,247 @@
+# What each application platform allows software to do. Generic knowledge, not a preference: a
+# candidate can forbid a platform in their profile but can never permit one here.
+#
+# Capabilities:
+#   discover  find and read published jobs
+#   inspect   read the application form's questions
+#   complete  fill in the web form
+#   submit    send the web form
+#   api       send an application through an official programming interface
+#
+# Status:
+#   authorized   the platform's own documentation or terms allow it
+#   conditional  allowed only under a condition, such as holding the employer's key
+#   manual_only  forbidden, technically refused, or only possible for a person
+#   unknown      nothing found either way, or the rules could not be read
+#
+# Only `authorized` allows acting without a person. Anything not listed is `unknown`.
+# From `review_by`, `authorized` and `conditional` count as `unknown` until reviewed again.
+# Change an entry only after reading the current rules, and record the source and date.
+# Findings and reasoning: docs/PLATFORMS.md
+
+platforms:
+  testsite:
+    name: Local test website
+    reviewed: 2026-12-26
+    discover: &own {status: authorized, basis: Part of CareerPilot.}
+    inspect: *own
+    complete: *own
+    submit: *own
+
+  greenhouse:
+    name: Greenhouse
+    reviewed: 2026-12-26
+    review_by: 2027-06-26
+    access: No account needed. 13 of 15 forms checked load invisible reCAPTCHA.
+    discover:
+      status: authorized
+      basis: The Job Board API documents reading published jobs without a key.
+    inspect:
+      status: authorized
+      basis: The same API publishes each job's application questions without a key.
+    complete:
+      status: unknown
+      basis: No terms for applicants were found that allow or forbid it.
+    submit:
+      status: unknown
+      basis: >-
+        No terms for applicants were found that allow or forbid it. Most forms check silently for
+        human visitors, and employers can receive a fraud report on each application.
+    api:
+      status: conditional
+      basis: Needs the employer's Job Board API key, or a sourcing partnership with Greenhouse.
+    sources:
+      - {title: Job Board API, url: "https://docs.greenhouse.io/job-board.html"}
+      - {title: Candidate Ingestion API, url: "https://docs.greenhouse.io/candidate-ingestion.html"}
+      - title: Master Subscription Agreement (binds employers)
+        dated: 2026-02-01
+        url: https://www.greenhouse.com/master-subscription-agreement
+      - title: Fraud Detection FAQ
+        dated: 2026-01-13
+        url: https://support.greenhouse.io/hc/en-us/articles/45397232315035
+      - title: Application limits for job posts
+        dated: 2026-05-08
+        url: https://support.greenhouse.io/hc/en-us/articles/24412757660443
+
+  lever:
+    name: Lever
+    reviewed: 2026-12-26
+    review_by: 2027-06-26
+    access: No account needed. 4 of 4 forms checked load hCaptcha.
+    discover:
+      status: authorized
+      basis: The Postings API documentation says published postings may be scraped by third parties.
+    inspect:
+      status: unknown
+      basis: The API does not publish custom questions. robots.txt does not block the form pages.
+    complete:
+      status: unknown
+      basis: No terms for applicants were found that allow or forbid it.
+    submit:
+      status: unknown
+      basis: >-
+        No terms for applicants were found that allow or forbid it. Every form checked loads
+        hCaptcha.
+    api:
+      status: conditional
+      basis: Needs an API key that only the employer's Super Admin can create.
+    sources:
+      - {title: Postings API, url: "https://github.com/lever/postings-api"}
+      - title: Terms of Service (bind employers)
+        dated: 2023-08-25
+        url: https://www.lever.co/legal/terms-of-service
+      - {title: robots.txt, url: "https://jobs.lever.co/robots.txt"}
+
+  ashby:
+    name: Ashby
+    reviewed: 2026-12-26
+    review_by: 2027-06-26
+    access: Not checked.
+    discover: &unreadable
+      status: unknown
+      basis: Ashby's documentation, terms and robots.txt refused the connection, so nothing was read.
+    inspect: *unreadable
+    complete: *unreadable
+    submit: *unreadable
+    api: *unreadable
+    sources:
+      - {title: Developer documentation (refused), url: "https://developers.ashbyhq.com"}
+      - {title: Terms (refused), url: "https://www.ashbyhq.com/terms"}
+
+  workday:
+    name: Workday
+    reviewed: 2026-12-26
+    review_by: 2027-06-26
+    access: A separate account and password for each employer (one employer's form checked).
+    discover:
+      status: unknown
+      basis: >-
+        robots.txt allowed the job pages at the one employer checked, but no public interface was
+        found, and Workday's terms for its own sites forbid extracting data by robot.
+    inspect:
+      status: manual_only
+      basis: The questions appear only after signing in.
+    complete:
+      status: manual_only
+      basis: The form appears only after signing in to an account for that employer.
+    submit:
+      status: manual_only
+      basis: >-
+        Needs an account for each employer. Workday's terms for its own sites forbid applications
+        that interact with them without written consent. Whether those terms also cover employers'
+        career sites is not clear.
+    api:
+      status: unknown
+      basis: >-
+        No interface for sending applications was found. Workday's interfaces need a separate
+        agreement with Workday.
+    sources:
+      - title: Online Terms of Service
+        dated: 2026-08-13
+        url: https://www.workday.com/en-us/legal/site-terms.html
+      - title: robots.txt of one employer
+        url: https://nvidia.wd5.myworkdayjobs.com/robots.txt
+
+  smartrecruiters:
+    name: SmartRecruiters
+    reviewed: 2026-12-26
+    review_by: 2027-06-26
+    access: Both forms checked refused an automated browser (DataDome).
+    discover:
+      status: conditional
+      basis: >-
+        The Posting API is documented for employers' own career sites, and robots.txt on its host
+        closes it to every robot except LinkedIn's.
+    inspect:
+      status: conditional
+      basis: The Application API returns the questions, with an employer's or partner's credentials.
+    complete: &refused
+      status: manual_only
+      basis: The form's page refuses automated browsers, and that must not be worked around.
+    submit: *refused
+    api:
+      status: conditional
+      basis: The Application API takes applications, with an employer's or partner's credentials.
+    sources:
+      - title: Application API
+        dated: 2026-03-25
+        url: https://developers.smartrecruiters.com/docs/application-api
+      - title: Posting API
+        dated: 2026-08-24
+        url: https://developers.smartrecruiters.com/docs/posting-api
+      - title: Candidate Terms of Use
+        dated: 2019-05-14
+        url: https://www.smartrecruiters.com/legal/terms-of-use/
+      - {title: robots.txt, url: "https://api.smartrecruiters.com/robots.txt"}
+
+  recruitee:
+    name: Recruitee
+    reviewed: 2026-12-26
+    # The announced deadline after which calls without an employer's token are refused.
+    review_by: 2027-02-10
+    access: Not checked.
+    discover:
+      status: conditional
+      basis: The Careers Site API needs the employer's token, enforced from 2027-02-10.
+    inspect:
+      status: conditional
+      basis: The same API returns the questions, under the same condition.
+    api:
+      status: conditional
+      basis: >-
+        The Careers Site API creates applications "from candidate perspective", but it is documented
+        for employers' own websites and needs the employer's token.
+    sources:
+      - title: Careers Site API
+        dated: 2026-09-08
+        url: https://docs.recruitee.com/reference/intro-to-careers-site-api
+      - title: Authentication
+        dated: 2026-08-12
+        url: https://docs.recruitee.com/reference/authentication-1
+
+  linkedin:
+    name: LinkedIn
+    reviewed: 2026-12-26
+    review_by: 2027-06-26
+    access: Account needed.
+    discover: &linkedin
+      status: manual_only
+      basis: LinkedIn prohibits software that reads or automates its site.
+    inspect: *linkedin
+    complete: *linkedin
+    submit: *linkedin
+    sources:
+      - title: Prohibited software and extensions
+        url: https://www.linkedin.com/help/linkedin/answer/a1341387
+      - {title: User Agreement section 8.2, url: "https://www.linkedin.com/legal/user-agreement"}
+
+  indeed: &precaution
+    name: Indeed
+    access: Not checked.
+    discover: &unread
+      status: manual_only
+      basis: Treated as manual only as a precaution. The current rules have not been reviewed.
+    inspect: *unread
+    complete: *unread
+    submit: *unread
+  glassdoor:
+    <<: *precaution
+    name: Glassdoor
+
+# Restrictions one employer adds to its platform's, by employer name in lower case without spaces.
+# They can only make a rule stricter. Application limits are not listed here: employers publish
+# them in their postings, and CareerPilot reads them there.
+employers:
+  airbnb:
+    name: Airbnb
+    reviewed: 2026-12-26
+    complete: &airbnb
+      status: manual_only
+      basis: >-
+        Airbnb's terms forbid bots and other automated means from interacting with its websites, and
+        applications go through careers.airbnb.com.
+    submit: *airbnb
+    sources:
+      - title: Terms of Service
+        dated: 2026-02-05
+        url: https://www.airbnb.com/help/article/2908

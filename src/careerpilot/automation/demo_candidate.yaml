@@ -1,0 +1,55 @@
+# Fictional candidate for `careerpilot demo` and the end-to-end tests.
+slug: demo-candidate
+name: Morgan Demo
+contact:
+  email: morgan.demo@example.com
+  phone: 555-010-0177
+  location: Tampa, FL
+  links: [https://www.linkedin.com/in/morgan-demo-example]
+experience:
+  - title: Head of Analytics
+    company: Example Lending
+    start: 2017-01
+    people_managed: 9
+    domains: [analytics]
+    highlights: [Led a team of 9 analysts.]
+  - title: Senior Analyst
+    company: Sample Bank
+    start: 2008-01
+    end: 2016-12
+    people_managed: 0
+    domains: [analytics]
+skills:
+  - {name: SQL, years: 15}
+  - {name: Python, years: 9}
+  - {name: Tableau, years: 6}
+education:
+  - {level: master, field: Statistics, institution: Example State University}
+residence: {city: Tampa, state: FL, country: United States, street: 1 Example Street, postal_code: "33601"}
+work_authorization:
+  - {country: United States, authorized: true, needs_sponsorship: false}
+employer_record: {complete: true, employers: [Example Lending, Sample Bank]}
+availability: {notice_period: Two weeks}
+salary_expectation: {amount: 195000}
+answers:
+  - {topic: How you heard about the job, answer: Job board, alternatives: [Other]}
+  - {question: Please say where you heard about this job, answer: A job board}
+  - question: Which of these languages do you speak fluently?
+    answer: English; Spanish
+  - question: Are you legally authorized to work in the United States?
+    answer: "Yes"
+  - question: Will you now or in the future require visa sponsorship?
+    answer: "No"
+preferences:
+  target_titles: [Director of Analytics]
+  minimum_level: senior_manager
+  requires_people_leadership: true
+  compensation: {minimum: 170000}
+  remote_regions: [United States, US]
+  arrangements: [remote]
+  employment_types: [permanent]
+authorization:
+  mode: auto
+  allowed_platforms: [testsite]
+  approved_declarations:
+    - I certify that the information provided is true and complete.

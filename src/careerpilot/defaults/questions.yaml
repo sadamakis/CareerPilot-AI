@@ -1,0 +1,48 @@
+# What application questions are about, and when they can be answered from confirmed facts.
+# Generic knowledge about questions; never a particular candidate. First match wins, so specific
+# topics come before general ones.
+#
+# pattern: recognizes the topic. Used for reporting and for AI, never enough to answer on its own.
+# asks:    wordings whose meaning is certain. Only these are answered by `rule` or `reusable`.
+# rule:    a function in answers.py that uses a structured fact.
+# reusable: one saved answer with this topic fits every wording that matches `asks`.
+# treat:   what is left if no confirmed answer applies
+#   interpret  the facts may hold the answer, but the wording needs interpreting (AI)
+#   candidate  only the candidate knows, or it is a personal choice
+#   decline    voluntary survey; a saved answer may decline, never state a characteristic
+#   authorize  a declaration or consent the candidate must approve
+# sensitive: kits leave out optional answers on this topic unless the candidate includes them.
+# evidence: fact kinds that must be confirmed before `interpret` applies; otherwise `candidate`.
+#   same_topic means work rights for the job's country.
+
+categories:
+  - {name: Rules about using AI, treat: authorize, pattern: '(do not|don''t|without|refrain from).{0,20}\b(use|using)\b.{0,20}(ChatGPT|\bAI\b)|AI[- ]generated'}
+  - {name: Consent or declaration, treat: authorize, pattern: '\backnowledge|\bI (agree|understand|consent|certify|confirm)|\bconsent\b|\bcertify\b|\battest|opt[- ]?(in|out)\b|receive (marketing|text|sms|whatsapp|communications)|marketing communications|privacy (policy|notice|statement)|terms (of|and)|record and transcribe|please (confirm|review and)|double[- ]check'}
+  - {name: AI use, treat: candidate, pattern: '\b(AI|artificial intelligence|ChatGPT|generative)\b.*\b(application|interview|assist|tool|use)'}
+  - {name: Visa sponsorship, sensitive: true, rule: sponsorship, asks: '^(will|do|would) you\b(?!.*experience).*\b(require|need)\b.*(sponsor|visa)', treat: interpret, evidence: [same_topic], pattern: '^(?!.*\bwithout\b).*(sponsor|\bvisa\b|immigration (case|support|status))'}
+  - {name: Work authorization, sensitive: true, rule: work_authorization, asks: '^are you\b.*\b(authori[sz]ed|eligible|entitled|permitted|able)\b.*\bwork|^do you have (the |a )?(legal )?(right|authori[sz]ation|permission)\b.*\bwork', treat: interpret, evidence: [same_topic], pattern: '(authori[sz]ed|authori[sz]ation|entitled) to (lawfully |legally )?work|legally (authori[sz]ed|eligible|entitled|permitted|able) to|eligible to (lawfully |legally )?work|right to work|work (authori[sz]ation|permit|eligibility)|lawfully work'}
+  - {name: Citizenship, sensitive: true, treat: candidate, pattern: 'citizen|nationality|permanent resident|export control|\bITAR\b'}
+  - {name: Demographic survey, sensitive: true, treat: decline, reusable: true, asks: '.', pattern: '\bgender|\brace\b|\bracial|ethnic|veteran|disabilit|transgender|\bsex\b|sexual orientation|religio|marital status|\bcaste\b|pregnant|pregnancy status|political (affiliation|party)|union member|genetic (information|test)|lgbt|hispanic|latin[ox]|identify as|how do you identify|neurodiver|first[- ]generation'}
+  - {name: Identity and health records, sensitive: true, treat: candidate, pattern: '\bbirth ?(day|date)|date of birth|social security|\bSSN\b|national (id|insurance)\b|passport|driver.?s licen[cs]e|\btax id|tax identification|bank account|emergency contact|mental health|your health|^health\b|health conditions?\b|medical (conditions?|history)\b|vaccinat|immuni[sz]ation'}
+  - {name: Accessibility needs, sensitive: true, treat: candidate, pattern: 'accessib|accommodation|adjustments'}
+  - {name: Pronouns, sensitive: true, treat: candidate, reusable: true, asks: 'pronoun', pattern: 'pronoun'}
+  - {name: Preferred name, treat: candidate, reusable: true, asks: '^preferred (first )?name\W*$|name you.d prefer us to use', pattern: 'preferred (first |last |full )?name|name you.d prefer'}
+  - {name: Name details, treat: candidate, pattern: 'legal (first |last |full )?name|pronunciation|nickname|middle name|name.*pronounce'}
+  - {name: Today's date, rule: todays_date, asks: '.', treat: interpret, evidence: [], pattern: 'today.?s date|date of application'}
+  - {name: Licenses and clearances, treat: interpret, evidence: [certification], pattern: 'licen[cs]e|clearance|certification|\bFINRA\b|certified'}
+  - {name: Previous relationship with employer, rule: employer_record, asks: '^(have|are|were) you\b.*\b(employed|worked|employee|consult)', treat: candidate, pattern: '(previously|ever|formerly|currently|past).{0,40}\b(employed|employee|worked|work|consultant|contractor|intern|applied|interviewed)\b|(current|former) .{0,40}employee|\bemployed (by|with|at)\b|worked (at|for) '}
+  - {name: Conflicts and disclosures, sensitive: true, treat: candidate, pattern: 'relative|family member|related to|conflict|non-?compet|non-?solicit|restrictive covenant|agreement.*(prevent|restrict|limit)|government official|outside (business|activit)|deloitte|auditor|convicted|criminal|background check|bound by'}
+  - {name: Compensation, sensitive: true, rule: salary, asks: '(expect|desired|target|requirement).*(salary|compensation|\bpay\b)|(salary|compensation|\bpay\b).*(expect|requirement)', treat: candidate, pattern: 'salary|compensation|\bpay\b|\bOTE\b|remuneration'}
+  - {name: Age, sensitive: true, reusable: true, asks: '^are you (at least|over) (the age of )?(18|eighteen)|^are you .*legal age', treat: candidate, pattern: '\b18\b|legal age'}
+  - {name: City or state of residence, rule: residence, asks: '^(?!.*\bwill\b).*(^(do|are) you (currently )?(resid|liv|located|based|a resident)|\b(reside|live|living|residence)\b|which you are located|^(home )?address (city|state|country)|^location|^(city|state|province|country)\b|current (city|country|state))', treat: interpret, evidence: [contact], pattern: '^(?!.*(relocat|commut|willing|plan(ning)? to)).*(\bresid(e|es|ing|ence)\b|current(ly)? (location|city|country|state|located|liv(e|ing)|based)|are you (located|based)|where are you|(in which|where) you (are|will be) located|do you live|\blive in\b|^location|(what|which) (city|state|country)|(city|state|country)( and (state|country))?\??$)'}
+  - {name: Location commitment, treat: candidate, pattern: 'relocat|commut|in[- ](the |our )?(\w+ )?office|days (a|per|each) week|work(ing)? remotely|remote (location|work)|on-?site|hybrid|anticipate working|willing(ness)? to|able to (work|travel)|time ?zone|\btravel|plan(ning)? to work|(which|what) (office|location|cit)|location preference|shift|\bbased\b'}
+  - {name: Availability, rule: availability, asks: 'notice period|start date|when (can|could|would) you (be able to )?(start|begin)', treat: candidate, pattern: 'start date|notice period|(available|able) to (start|begin)|when (can|could|would) you|earliest|availab|deadline|timeline'}
+  - {name: Postal address, sensitive: true, rule: postal_address, asks: '^(home |street |mailing )?address( line 1)?\W*$|^street|\bzip\b|postal code', treat: candidate, pattern: '\baddress\b|\bzip\b|postal|\bCEP\b|\bcounty\b'}
+  - {name: Current or last job, rule: current_job, asks: '^((who|what) (is|was) |what.?s )?(your |the )?(current|previous|most recent|last|present)( or (current|previous|most recent|last|present))? (company|employer|job title|title|role|position|organi[sz]ation)( name)?\W*$', treat: interpret, evidence: [experience], pattern: '(current|previous|most recent|last|present)( or (current|previous|most recent|last))? (company|employer|job title|title|role|position|organi[sz]ation)|^(company|employer|job title|title)$'}
+  - {name: Test scores, treat: candidate, pattern: '\bSAT\b|\bACT score|test score'}
+  - {name: Education, treat: interpret, evidence: [education], pattern: '^(?!.*\byears\b).*(\bschool|degree|\beducation|universit|college|your major|\bGPA\b|graduat|discipline|field of study|enrolled|\bstudent\b|\bPhD\b)'}
+  - {name: How you heard about the job, reusable: true, asks: '^how did you (first )?(hear|learn|find out)\b', treat: candidate, pattern: 'how did you|hear about|learn(ed)? about|referr(al|ed|er)|find out about'}
+  - {name: Links, rule: links, asks: '^(website|github|twitter|portfolio)( \(?x\)?)?( url| link| profile| page)?(\(s\))?\W*$', treat: candidate, pattern: 'linkedin|website|portfolio|github|twitter|\blinks?\b|\burl\b|\bblog\b|google scholar|publications?|username|work samples'}
+  - {name: Motivation, treat: candidate, pattern: '\bwhy\b|interests? you|excites? you|motivat|attract|drawn to|appeals?|looking for in|interested in|passion'}
+  - {name: Language skills, treat: candidate, pattern: 'fluent in|languages? (do )?you (speak|are fluent)|(speak|read|write).{0,20}(english|spanish|french|german|japanese|korean|portuguese|mandarin|hebrew)|english (level|proficien)|proficien\w+ (in|with) (english|spanish|french|german|japanese|korean|portuguese|mandarin)'}
+  - {name: Experience and skills, treat: interpret, evidence: [experience], pattern: 'experience|\byears?\b|proficien|familiar|fluency|expertise|\bskills?\b|describe|tell us|example|project|have you\b|do you have|background|accomplish|achievement|how would you|what is your approach|walk us through|hands-on|production|\bbuilt\b|directly'}

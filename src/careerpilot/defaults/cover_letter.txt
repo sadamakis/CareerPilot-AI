@@ -1,0 +1,11 @@
+Dear Hiring Team,
+
+I am writing to apply for the $title position at $company.
+
+I am currently $current_title at $current_company.
+
+My experience includes the following skills mentioned in your posting: $skills.
+
+I would welcome the opportunity to discuss the role. Thank you for your consideration.
+
+Sincerely, $name

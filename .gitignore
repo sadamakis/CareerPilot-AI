@@ -1,0 +1,51 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets*
+
+# Personal data: candidate data belongs in the data directory, never here.
+/data/
+/candidates/
+/private/
+*.db
+*.db-*
+*.sqlite*
+*.pdf
+*.doc
+*.docx
+*.xls
+*.xlsx
+*.csv
+*.log
+*.eml
+*.msg
+*.profile.yaml
+!examples/*.profile.yaml
+# Fictional, for the walkthrough
+!examples/morgan-demo-resume.docx
+
+# Browser automation state contains live login sessions
+.auth/
+playwright-report/
+test-results/
+
+# OS / editor
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/*
+!.vscode/settings.json

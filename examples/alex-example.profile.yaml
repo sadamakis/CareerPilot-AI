@@ -1,0 +1,76 @@
+# Fictional candidate for demos and tests. Copy this file, replace everything, and keep your
+# own copy outside the repository. See docs/CONFIGURATION.md for every option.
+slug: alex-example
+name: Alex Example
+contact:
+  email: alex@example.com
+  phone: 555-010-0199
+  location: Tampa, FL
+
+experience:
+  - title: Director of Analytics
+    company: Example Lending
+    start: 2019-03
+    people_managed: 12
+    domains: [analytics, data analytics, business intelligence]
+    highlights:
+      - Led a team of 12 analysts supporting pricing and servicing decisions.
+  - title: Analytics Manager
+    company: Sample Bank
+    start: 2013-06
+    end: 2019-02
+    people_managed: 5
+    domains: [analytics, reporting]
+  - title: Senior Analyst
+    company: Sample Bank
+    start: 2009-01
+    end: 2013-05
+    people_managed: 0
+    domains: [analytics]
+
+skills:
+  - {name: Python, years: 8}
+  - {name: SQL, years: 15}
+  - {name: SAS, years: 14}
+  - Tableau
+  - Excel
+  - predictive modeling
+education:
+  - {level: master, field: Statistics, institution: Example State University}
+certifications: []
+industries:
+  - {name: financial services, aliases: [banking, mortgage, lending, fintech]}
+answers:
+  - question: Are you legally authorized to work in the United States?
+    answer: Yes
+
+preferences:
+  target_titles: [Director of Analytics, Head of Data, VP Business Intelligence]
+  excluded_title_keywords: [intern, sales]
+  minimum_level: senior_manager
+  maximum_level: vp
+  requires_people_leadership: true
+  compensation: {minimum: 170000, currency: USD, period: year}
+  contract_compensation: {minimum: 95, currency: USD, period: hour}
+  locations: [Tampa, Florida, FL]
+  remote_regions: [United States, US, USA]
+  arrangements: [remote, hybrid]
+  employment_types: [permanent, contract]
+  excluded_companies: []
+
+# Nothing is submitted automatically while mode is "off".
+authorization:
+  mode: "off"
+  minimum_score: 80
+  minimum_confidence: 0.7
+  maximum_per_day: 5
+  allowed_platforms: [greenhouse, lever]
+
+discovery:
+  title_keywords: [analytics, data, intelligence, insights]
+  greenhouse_boards: []   # the name in boards.greenhouse.io/<name>
+  lever_sites: []         # the name in jobs.lever.co/<name>
+  adzuna_searches: []     # e.g. {country: us, what: director analytics, where: Florida}
+
+# Optional overrides of src/careerpilot/defaults/scoring.yaml, for example:
+# scoring: {weights: {compensation: 15}}
