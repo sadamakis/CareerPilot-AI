@@ -1,0 +1,4 @@
+Jordan Sample
+jordan@example.com
+Skills
+Python, SQL

@@ -35,6 +35,10 @@ def _found(draft: ProfileFile) -> str:
     counts = [
         (len(draft.experience), "job", "jobs"),
         (len(draft.education), "degree", "degrees"),
+        (len(draft.certifications), "certification", "certifications"),
+        (len(draft.professional_development), "course", "courses"),
+        (len(draft.publications), "publication", "publications"),
+        (len(draft.professional_links), "professional link", "professional links"),
         (len(draft.skills), "skill", "skills"),
     ]
     return ", ".join(f"{n} {one if n == 1 else many}" for n, one, many in counts)

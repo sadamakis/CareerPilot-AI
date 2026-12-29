@@ -292,6 +292,9 @@ class CandidateWorkspace:
         groups = {
             "experience": "experience", "skill": "skills", "education": "education",
             "certification": "certifications", "industry": "industries", "answer": "answers",
+            "professional_development": "professional_development",
+            "publication": "publications", "professional_link": "professional_links",
+            "needs_classification": "needs_classification",
             "work_authorization": "work_authorization", "accomplishment": "accomplishments",
             "statement": "statements",
         }  # fmt: skip
@@ -326,9 +329,12 @@ class CandidateWorkspace:
 
     # --- jobs ---
 
-    def save_job(self, posting: JobPosting) -> tuple[Job, bool]:
+    def save_job(
+        self, posting: JobPosting, *, enrich_fields: bool = True, refresh_existing: bool = True
+    ) -> tuple[Job, bool]:
         """Insert or refresh a posting. Returns (job, created)."""
-        posting = enrich(posting)
+        if enrich_fields:
+            posting = enrich(posting)
         job = self.session.scalar(
             self.query(Job).where(
                 Job.source == posting.source, Job.source_job_id == posting.source_job_id
@@ -337,6 +343,8 @@ class CandidateWorkspace:
         values = posting.model_dump(exclude={"salary"})
         values["salary"] = posting.salary.model_dump() if posting.salary else None
         created = job is None
+        if job is not None and not refresh_existing:
+            return job, False
         if created:
             job = Job(candidate_id=self.candidate.id, **values)
             self.session.add(job)

@@ -6,7 +6,14 @@ from careerpilot.automation.documents import (
     get_document,
 )
 from careerpilot.db import AuditEvent
-from careerpilot.resume import make_slug, profile_from_yaml, profile_to_yaml
+from careerpilot.history import record_external, submissions
+from careerpilot.resume import (
+    draft_profile,
+    make_slug,
+    profile_from_yaml,
+    profile_to_yaml,
+    read_resume,
+)
 from careerpilot.resume_update import apply, compare
 from careerpilot.schemas import (
     ApplicationAnswer,
@@ -155,6 +162,45 @@ def test_a_choice_belongs_to_exactly_what_was_shown(morgan):
     old = next(f for f in morgan.facts() if f.content.get("title") == "Senior Analyst")
     morgan.correct_fact(old.id, ANALYST.model_copy(update={"title": "Lead Analyst"}))
     assert key() != first
+
+
+def test_fictional_docx_reconciliation_preserves_existing_facts_and_history(
+    session, settings, ws, fictional_extraction_docx
+):
+    other_before = snapshot(ws)
+    candidate = CandidateWorkspace.import_profile(
+        session,
+        ProfileFile(slug="robin-example", name="Robin Example", skills=[Skill(name="Pottery")]),
+        settings,
+        confirm_facts=True,
+    )
+    record_external(candidate, employer="Example Workshop", title="Manager")
+    before = snapshot(candidate)
+    draft = draft_profile(read_resume("fictional.docx", fictional_extraction_docx))
+    result = compare(candidate, draft)
+    new = [change for change in result.changes if change.action == "new"]
+    assert [change.content.kind for change in new].count("education") == 3
+    assert [change.content.kind for change in new].count("certification") == 1
+    assert [change.content.kind for change in new].count("professional_development") == 1
+    assert [change.content.kind for change in new].count("publication") == 2
+    assert [change.content.kind for change in new].count("professional_link") == 2
+    assert snapshot(candidate) == before
+    apply(candidate, new, "fictional.docx")
+    assert all(item in snapshot(candidate) for item in before)
+    assert len(submissions(candidate)) == 1
+    assert snapshot(ws) == other_before
+    profile = candidate.profile_file()
+    assert (len(profile.education), len(profile.certifications), len(profile.professional_development),
+            len(profile.publications), len(profile.professional_links)) == (3, 1, 1, 2, 2)
+    assert profile_from_yaml(profile_to_yaml(profile)).publications == profile.publications
+
+
+def test_different_schools_do_not_match_as_the_same_degree(morgan):
+    other = DEGREE.model_copy(update={"institution": "Different University"})
+    changes = compare(morgan, resume(education=[other])).changes
+    assert [(c.action, c.content.kind) for c in changes] == [
+        ("new", "education"), ("missing", "education")
+    ]
 
 
 # --- The file itself ---

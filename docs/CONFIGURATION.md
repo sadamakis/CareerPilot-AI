@@ -50,7 +50,8 @@ Demographic survey, which can only be declined.
 
 ### `preferences`
 
-The page **My job search** covers all of these. Leave out anything you have no preference about; it is then not scored.
+The page **My job search** covers these scoring preferences. Job ranking is selected separately on **Jobs**.
+Leave out anything you have no preference about; it is then not scored.
 
 | Key | Effect |
 |---|---|
@@ -140,6 +141,27 @@ For an online service, set `base_url` and `allow_external: true`, then run
 your-slug` lets AI judge unclear requirements of your best jobs.
 
 ### `discovery`
+
+The candidate-specific **Jobs > Configure employers** form controls `employers` for the explicit **Discover jobs now**
+button. Entries are disabled by default; `identifier` is the board or site name, not a URL. Duplicate identifiers for
+the same provider are rejected. For example, using fictional identifiers:
+
+```yaml
+discovery:
+  employers:
+    - {name: Example Analytics, provider: greenhouse, identifier: example-analytics, enabled: true}
+    - {name: Example Technology, provider: lever, identifier: example-technology, enabled: false}
+```
+
+`lever-eu` selects Lever's European API. The following older settings apply to the existing search/daily workflow;
+`title_keywords` does not filter the new explicit discovery button.
+
+`automatic_evaluation` defaults to `true` for explicit discovery, and `evaluation_limit` defaults to `25` for both
+discovery and **Evaluate remaining jobs**. The limit may be set from 1 to 25. These settings are candidate-specific and
+can also be changed on **Jobs**; the remaining-jobs action works even when automatic evaluation is off.
+The candidate's `preferences.job_ranking` is `opportunities` by default, or `professional_fit` or `adjusted_score`.
+Changing ranking does not recalculate scores. Eligibility labels are conservative: the current assessment does not
+reliably distinguish confirmed employer restrictions from candidate preferences.
 
 | Key | Value |
 |---|---|

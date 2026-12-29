@@ -77,11 +77,13 @@ _LABELS = {
     "course_title": "Course title",
     "provider": "Provider",
     "completion_year": "Completion year",
+    "completion_date": "Completion date",
     "topics": "Topics",
     "certificate_status": "Certificate status",
     "authors": "Authors",
     "year": "Year",
     "publication_name": "Journal or publisher",
+    "citation": "Original citation",
     "volume": "Volume",
     "issue": "Issue",
     "pages": "Pages",
@@ -130,7 +132,10 @@ def headline(content: dict) -> str:
     kind = content["kind"]
     if kind == "answer":
         return content["question"] or f"Any question about: {content['topic']}"
-    return content.get("title") or content.get("name") or content.get("country") or KINDS[kind]
+    return (
+        content.get("title") or content.get("name") or content.get("course_title")
+        or content.get("country") or KINDS[kind]
+    )
 
 
 def _month(columns, label: str, value: str | None) -> str:
@@ -204,12 +209,14 @@ def _fields(kind: str, now: dict) -> dict:
                 "course_title": text("Course title", "course_title"),
                 "provider": text("Provider", "provider"),
                 "completion_year": text("Completion year", "completion_year"),
+                "completion_date": text("Completion date", "completion_date"),
                 "topics": listing("Topics, one per line", "topics"),
                 "certificate_status": text("Certificate status", "certificate_status"),
             }
         case "publication":
             return {
                 "title": text("Title", "title"),
+                "citation": text("Original citation", "citation"),
                 "authors": listing("Authors, one per line", "authors"),
                 "year": text("Year", "year"),
                 "publication_name": text("Journal, conference or publisher", "publication_name"),

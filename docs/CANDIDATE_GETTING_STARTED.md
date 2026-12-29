@@ -76,6 +76,9 @@ CareerPilot only uses what you have confirmed, so this step matters most.
 - **Add something that is missing** at the bottom adds a job, skill, degree, certificate, or an industry you have worked in.
 - Entries CareerPilot cannot classify stay under **Needs classification**. Use **Change category** or correct the entry rather
   than guessing.
+- Check each degree's school and each publication separately. The original citation is kept for comparison. Complex
+  columns, wrapped citations and ambiguous school-degree pairings may still need correction; `REVIEW` means the school
+  could not be determined safely.
 - A comma-separated skill entry is offered as separate skills for review. Confirm only skills you actually have.
 
 The buttons at the top show what is **To check**, **Confirmed** and **Not used**.

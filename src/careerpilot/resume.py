@@ -52,9 +52,26 @@ def read_resume(filename: str, content: bytes) -> str:
             lines = []
             for block in document.iter_inner_content():
                 if hasattr(block, "rows"):
-                    for row in block.rows:
-                        cells = dict.fromkeys(c.text.strip() for c in row.cells)
-                        lines.append("\n".join(filter(None, cells)))
+                    rows = block.rows
+                    headings = [
+                        _section_name(cell.text.strip()) for cell in rows[0].cells
+                    ] if rows else []
+                    if (len({h for h in headings if h}) >= 2
+                            and all(len(row.cells) == len(headings) for row in rows)):
+                        seen = set()
+                        for column in range(len(headings)):
+                            for row in rows:
+                                cell = row.cells[column]
+                                if cell._tc not in seen:
+                                    seen.add(cell._tc)
+                                    lines.append(cell.text.strip())
+                    else:
+                        for row in rows:
+                            seen = set()
+                            for cell in row.cells:
+                                if cell._tc not in seen:
+                                    seen.add(cell._tc)
+                                    lines.append(cell.text.strip())
                 else:
                     bullet = "- " if block.style and "List" in (block.style.name or "") else ""
                     lines.append(bullet + block.text)
@@ -93,9 +110,11 @@ _SECTIONS = {
     "experience": r"(?:professional |work |relevant |career )?(?:experience|history)"
     r"|employment(?: history)?",
     "skills": r"(?:technical |core |key )?(?:skills|competencies)(?: (?:&|and) \w+)?|technologies",
-    "education": r"education(?: (?:&|and) \w+)?",
-    "certifications": r"certifications?(?: (?:&|and) \w+)?",
-    "professional_development": r"professional (?:development|training)|courses?|training",
+    "education": r"(?:academic )?(?:education|qualifications|degrees|background)",
+    "certifications": r"(?:professional )?(?:certifications?|certificates?|credentials?)",
+    "professional_development": (
+        r"professional (?:development|training)(?: (?:&|and) courses?)?|courses?|training"
+    ),
     "publications": (
         r"(?:select|selected|research|peer[- ]reviewed|journal|conference)?\s*"
         r"(?:publications?|research publications?|journal articles?|conference papers?)"
@@ -116,6 +135,37 @@ _RANGE = re.compile(
     re.I,
 )
 _SEPARATOR = re.compile(r"\s+(?:\||–|—|-|at|@)\s+|\s*[|•·\t]\s*|,\s+")
+_DEGREES = {
+    "doctorate": r"\b(?:ph\.?\s*d\.?|doctor(?:ate|al))\b",
+    "master": r"\b(?:m\.?\s*sc\.?|m\.?\s*a\.?|m\.?\s*s\.?|master(?:'s|s)?|mba)\b",
+    "bachelor": r"\b(?:b\.?\s*sc\.?|b\.?\s*a\.?|bachelor|undergraduate)\b",
+    "associate": r"\b(?:associate(?:'s)?\s+degree)\b",
+}
+_SCHOOL = re.compile(r"\b(?:university|college|institute|school|academy)\b", re.I)
+
+
+def _section_name(line: str) -> str | None:
+    line = " ".join(line.split()).strip("# *")
+    if re.fullmatch(
+        r"(?:education|academic qualifications?|qualifications?)\s*(?:&|and)\s*"
+        r"(?:professional\s+)?(?:qualifications?|certifications?|certificates?|credentials?|"
+        r"development|training)\s*:?",
+        line,
+        re.I,
+    ):
+        return "education_and_certifications"
+    return next(
+        (n for n, p in _SECTIONS.items() if re.fullmatch(rf"(?:{p}):?", line, re.I)),
+        None,
+    )
+
+
+def _degree_level(line: str) -> str | None:
+    degrees = load_scoring().degrees
+    return next(
+        (level for level, pattern in _DEGREES.items() if re.search(pattern, line, re.I)),
+        next((level for level in reversed(degrees) if re.search(degrees[level], line, re.I)), None),
+    )
 
 
 def _month(match: re.Match, side: str) -> date | None:
@@ -136,19 +186,27 @@ def _split_sections(text: str) -> dict[str, list[str]]:
     for line in (" ".join(raw.split()) for raw in text.splitlines()):
         if not line:
             continue
-        name = next(
-            (
-                n
-                for n, p in _SECTIONS.items()
-                if re.fullmatch(rf"(?:{p}):?", line.strip("# *"), re.I)
-            ),
-            None,
-        )
+        name = _section_name(line)
         if name:
             current = name
-            sections.setdefault(current, [])
+            if name == "education_and_certifications":
+                sections.setdefault("education", []).append("")
+            else:
+                sections.setdefault(current, []).append("")
         else:
-            sections.setdefault(current, []).append(line)
+            target = current
+            if current == "education_and_certifications":
+                if _degree_level(line):
+                    target = "education"
+                elif re.search(r"\b(certif(?:ied|ication|icate)|credential)\b", line, re.I):
+                    target = "certifications"
+                elif re.search(r"\b(course|training|workshop|seminar)\b", line, re.I):
+                    target = "professional_development"
+                elif _SCHOOL.search(line):
+                    target = "education"
+                else:
+                    target = "qualifications_needing_classification"
+            sections.setdefault(target, []).append(line)
     return sections
 
 
@@ -201,11 +259,34 @@ def _parse_professional_links(lines: list[str], text: str) -> list[ProfessionalL
             elif "orcid.org" in lower or "scholar.google" in lower:
                 label = "Research profile"
             else:
+                if line == text:
+                    continue
                 label = "Professional website"
             found[normalized.rstrip(".")] = ProfessionalLink(
                 label=label, url=normalized.rstrip(".")
             )
     return list(found.values())
+
+
+def _credential_parts(line: str) -> tuple[list[str], str | None]:
+    original = line
+    date_match = re.search(
+        r"(?:,\s*|\s*[|;]\s*|\s+[–—-]\s+)"
+        r"((?:19|20)\d{2}(?:-\d{1,2}(?:-\d{1,2})?)?|"
+        r"[A-Za-z]+\s+\d{1,2},?\s+(?:19|20)\d{2}|"
+        r"\d{1,2}\s+[A-Za-z]+\s+(?:19|20)\d{2}|"
+        r"[A-Za-z]+\s+(?:19|20)\d{2})\s*$",
+        line,
+    )
+    date_text = date_match.group(1) if date_match else None
+    if date_match:
+        line = line[:date_match.start()]
+    parts = [
+        p.strip()
+        for p in re.split(r"\s*[|;]\s*|\s+[–—-]\s+|,\s+(?![^()]*\))", line)
+        if p.strip()
+    ]
+    return (parts, date_text) if parts else ([original], None)
 
 
 def _parse_certifications(lines: list[str]) -> list[Certification]:
@@ -214,27 +295,19 @@ def _parse_certifications(lines: list[str]) -> list[Certification]:
         cleaned = re.sub(rf"^{_BULLET}", "", line).strip()
         if not cleaned:
             continue
-        match = re.match(
-            r"(.+?)(?:,\s*(?:certified|issued)\s+by\s+([^,]+)|\s+\(([^)]+)\))",
-            cleaned,
-            re.I,
+        parts, issued = _credential_parts(cleaned)
+        parenthesized = re.fullmatch(r"(.+?)\s+\(([^)]+)\)", parts[0])
+        name = parenthesized.group(1).strip() if parenthesized else (
+            parts[0] if len(parts) <= 2 else cleaned
         )
-        name = match.group(1).strip() if match else cleaned
         organization = (
-            match.group(2).strip()
-            if match and match.group(2)
-            else match.group(3).strip()
-            if match and match.group(3)
+            parenthesized.group(2).strip()
+            if parenthesized
+            else re.sub(r"^(?:certified|issued)\s+by\s+", "", parts[1], flags=re.I)
+            if len(parts) == 2
             else None
         )
-        year = re.search(r"\b(19|20)\d{2}\b", cleaned)
-        found.append(
-            Certification(
-                name=name,
-                organization=organization,
-                issue_date=year.group(0) if year else None,
-            )
-        )
+        found.append(Certification(name=name, organization=organization, issue_date=issued))
     return found
 
 
@@ -244,45 +317,98 @@ def _parse_professional_development(lines: list[str]) -> list[ProfessionalDevelo
         cleaned = re.sub(rf"^{_BULLET}", "", line).strip()
         if not cleaned:
             continue
-        year = re.search(r"\b(19|20)\d{2}\b", cleaned)
-        provider = None
-        title = cleaned
-        if "," in cleaned:
-            title, provider = [part.strip() for part in cleaned.rsplit(",", 1)]
+        parts, completed = _credential_parts(cleaned)
+        year = re.search(r"\b(?:19|20)\d{2}\b", completed or "")
+        title = parts[0] if len(parts) <= 2 else cleaned
+        provider = parts[1] if len(parts) == 2 else None
         topics = re.findall(r"\(([^)]{2,100})\)", cleaned)
         found.append(
             ProfessionalDevelopment(
                 course_title=title,
                 provider=provider,
                 completion_year=int(year.group(0)) if year else None,
+                completion_date=completed,
                 topics=[t.strip() for t in topics],
             )
         )
     return found
 
 
+def _separate_publications(lines: list[str]) -> tuple[list[str], list[str]]:
+    entries, ambiguous = [], []
+    for line in lines:
+        if not line:
+            continue
+        urls = list(_URL.finditer(line))
+        years = [
+            match for match in re.finditer(r"(?<![\d/-])(?:19|20)\d{2}(?![\d/-])", line)
+            if not any(url.start() <= match.start() < url.end() for url in urls)
+        ]
+        if len(years) < 2:
+            entries.append(line)
+            continue
+        separators = [
+            match for match in re.finditer(r"(?<=\.)\s*;\s*", line)
+            if years[0].end() <= match.start() < years[-1].start()
+        ]
+        if len(separators) == len(years) - 1:
+            positions = [0, *(separator.end() for separator in separators), len(line)]
+            pieces = [
+                line[start:end].strip(" ;")
+                for start, end in zip(positions[:-1], positions[1:], strict=True)
+            ]
+            if all(len(re.findall(r"(?<![\d/-])(?:19|20)\d{2}(?![\d/-])", p)) == 1
+                   for p in pieces):
+                entries.extend(pieces)
+                continue
+        ambiguous.append(line)
+    return entries, ambiguous
+
+
 def _parse_publications(lines: list[str]) -> list[Publication]:
     found = []
-    citation = " ".join(line.strip() for line in lines if line.strip())
-    if not citation:
-        return found
-    year_match = re.search(r"\b((?:19|20)\d{2})\b", citation)
-    doi_match = re.search(r"(?:doi:\s*)?(10\.\d{4,9}/[^\s]+)", citation, re.I)
-    url_match = re.search(r"https?://[^\s]+", citation, re.I)
-    pages_match = re.search(r"\b(\d{1,5}(?:[–-]\d{1,5})?)\b", citation)
-    if year_match:
+    for line in lines:
+        citation = re.sub(rf"^{_BULLET}", "", line).strip()
+        if not citation:
+            continue
+        year_match = re.search(r"\b((?:19|20)\d{2})\b", citation)
+        doi_match = re.search(r"(?:doi:\s*)?(10\.\d{4,9}/[^\s]+)", citation, re.I)
+        url_match = re.search(r"https?://[^\s]+", citation, re.I)
+        pages_match = re.search(r"\b(\d{1,5}\s*[–-]\s*\d{1,5})\b", citation)
+        authors: list[str] = []
+        title, journal, volume, issue = citation, None, None, None
+        if year_match:
+            prefix = citation[:year_match.start()].strip(" (,")
+            suffix = citation[year_match.end():].lstrip(" ).,")
+            structured = re.match(
+                r"(?P<title>.+?)\.\s+(?P<journal>.+?)(?:,\s*|\s+)"
+                r"(?P<volume>\d+)(?:\((?P<issue>[^)]+)\))?,?\s+"
+                r"(?:pp?\.?\s*)?\d+\s*[–-]\s*\d+",
+                suffix,
+            )
+            if structured:
+                title = structured["title"]
+                journal = structured["journal"].strip()
+                volume, issue = structured["volume"], structured["issue"]
+                authors = [
+                    a.strip(" ,") for a in re.split(r";|\s+(?:and|&)\s+", prefix)
+                    if a.strip(" ,")
+                ]
         found.append(
             Publication(
-                title=citation[:],
-                year=int(year_match.group(1)),
+                title=title,
+                citation=citation,
+                authors=authors,
+                year=int(year_match.group(1)) if year_match else None,
+                publication_name=journal,
+                volume=volume,
+                issue=issue,
                 pages=pages_match.group(1) if pages_match else None,
                 doi=doi_match.group(1).rstrip(".,") if doi_match else None,
                 url=url_match.group(0).rstrip(".,") if url_match else None,
-                publication_type="article",
+                publication_type="article" if year_match else "other",
             )
         )
-    else:
-        found.append(Publication(title=citation, publication_type="other"))
     return found
 
 
@@ -324,37 +450,71 @@ def _parse_experience(lines: list[str]) -> list[Experience]:
 
 
 def _parse_education(lines: list[str]) -> list[Education]:
-    degrees = load_scoring().degrees
-    abbreviations = {
-        "doctorate": r"\b(?:ph\.?\s*d\.?|doctor(?:ate|al))\b",
-        "master": r"\b(?:m\.?\s*sc\.?|m\.?\s*a\.?|m\.?\s*s\.?|master(?:'s|s)?|mba)\b",
-        "bachelor": r"\b(?:b\.?\s*sc\.?|b\.?\s*a\.?|bachelor|undergraduate)\b",
-        "associate": r"\b(?:associate(?:'s)?\s+degree)\b",
-    }
-    found = []
+    levels = {i: level for i, line in enumerate(lines) if (level := _degree_level(line))}
+    schools = {}
     for i, line in enumerate(lines):
-        level = next(
-            (
-                lvl
-                for lvl in ("doctorate", "master", "bachelor", "associate")
-                if re.search(abbreviations[lvl], line, re.I)
-            ),
-            next(
-                (lvl for lvl in reversed(degrees) if re.search(degrees[lvl], line, re.I)),
-                None,
-            ),
-        )
-        if level is None:
+        parts = re.split(r"[,|–—]| - ", line)
+        candidates = [p.strip() for p in parts if _SCHOOL.search(p) and not _degree_level(p)]
+        if len(candidates) == 1:
+            schools[i] = candidates[0]
+    choices = {}
+    for i in levels:
+        if i in schools:
+            choices[i] = [i]
+        elif i - 1 in levels or i + 1 in levels:
+            choices[i] = []
+        else:
+            choices[i] = [j for j in (i - 1, i + 1) if j in schools and j not in levels]
+
+    def matching_size(degrees: set[int], excluded: tuple[int, int] | None = None) -> int:
+        assigned: dict[int, int] = {}
+
+        def assign(degree: int, seen: set[int]) -> bool:
+            for school in choices[degree]:
+                if (degree, school) == excluded or school in seen:
+                    continue
+                seen.add(school)
+                if school not in assigned or assign(assigned[school], seen):
+                    assigned[school] = degree
+                    return True
+            return False
+
+        return sum(assign(degree, set()) for degree in sorted(degrees))
+
+    by_school: dict[int, set[int]] = {}
+    for degree, candidates in choices.items():
+        for school in candidates:
+            by_school.setdefault(school, set()).add(degree)
+    remaining = set(choices)
+    certain_schools: dict[int, int] = {}
+    while remaining:
+        component = {remaining.pop()}
+        pending = list(component)
+        while pending:
+            for school in choices[pending.pop()]:
+                for degree in by_school[school] & remaining:
+                    remaining.remove(degree)
+                    component.add(degree)
+                    pending.append(degree)
+        # A school is certain only if removing its pairing makes the best matching smaller.
+        # Very large connected groups remain unassigned rather than risking deep recursion.
+        if len(component) > 64:
             continue
-        nearby = [line, *lines[i + 1 : i + 2], *lines[max(i - 1, 0) : i]]
-        school = next(
-            (
-                part.strip()
-                for candidate in nearby
-                for part in re.split(r"[,|–—]| - ", candidate)
-                if re.search(r"\b(university|college|institute|school|academy)\b", part, re.I)
-            ),
-            f"{PLACEHOLDER}: institution not found",
+        best = matching_size(component)
+        for degree in component:
+            certain = [
+                school for school in choices[degree]
+                if matching_size(component, (degree, school)) < best
+            ]
+            if len(certain) == 1:
+                certain_schools[degree] = certain[0]
+    found = []
+    for i, level in levels.items():
+        line = lines[i]
+        school = (
+            schools[certain_schools[i]]
+            if i in certain_schools
+            else f"{PLACEHOLDER}: institution not found"
         )
         subject = re.search(r"\b(?:in|of) (?!(?i:science|arts)\b)([A-Z][\w &]+)", line)
         field = subject[1].strip() if subject else None
@@ -404,8 +564,11 @@ def draft_profile(text: str) -> ProfileFile:
     professional_development = _parse_professional_development(
         sections.get("professional_development", [])
     )
-    publications = _parse_publications(sections.get("publications", []))
-    professional_links = _parse_professional_links(sections.get("links", []), text)
+    publication_lines, ambiguous_publications = _separate_publications(
+        sections.get("publications", [])
+    )
+    publications = _parse_publications(publication_lines)
+    professional_links = _parse_professional_links([*header, *sections.get("links", [])], text)
     needs_classification = [
         NeedsClassification(text=line, section=section)
         for section, lines in sections.items()
@@ -423,16 +586,38 @@ def draft_profile(text: str) -> ProfileFile:
         for line in lines
         if 3 <= len(line.split())
     ]
+    needs_classification.extend(
+        NeedsClassification(text=line, section="publications") for line in ambiguous_publications
+    )
+    for line in sections.get("education", []):
+        if not line or _degree_level(line):
+            continue
+        if not any(e.institution in line for e in education):
+            needs_classification.append(NeedsClassification(text=line, section="education"))
+    # Qualifications and citation titles are not assertions of skills.
+    skill_text = "\n".join(
+        line
+        for section, lines in sections.items()
+        if section not in (
+            "education",
+            "certifications",
+            "professional_development",
+            "publications",
+            "links",
+            "qualifications_needing_classification",
+        )
+        for line in lines
+    )
     # Working for "Example Logistics" is not a skill in logistics.
     for owner in {*(e.company for e in experience), *(e.institution for e in education)}:
-        text = text.replace(owner, " ")
-    text = _URL.sub(" ", text)
+        skill_text = skill_text.replace(owner, " ")
+    skill_text = _URL.sub(" ", skill_text)
     return ProfileFile(
         slug=make_slug(name),
         name=name.title() if name.isupper() else name,
         contact=Contact(email=email[0] if email else None, phone=phone[0] if phone else None),
         experience=experience,
-        skills=_parse_skills(sections.get("skills", []), text),
+        skills=_parse_skills(sections.get("skills", []), skill_text),
         education=education,
         certifications=certifications,
         professional_development=professional_development,

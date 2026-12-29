@@ -5,22 +5,26 @@ from __future__ import annotations
 from datetime import date
 
 import streamlit as st
+from sqlalchemy.exc import SQLAlchemyError
 
 from careerpilot import modes
 from careerpilot.ai import approve, describe_fact, pending, reject
 from careerpilot.answers import load_categories, needs_country
 from careerpilot.approvals import approval_problem, approved_until
 from careerpilot.attempts import attempts
+from careerpilot.daily import AlreadyRunning
 from careerpilot.dashboard.add_jobs import add_page
 from careerpilot.dashboard.additional import additional_page
 from careerpilot.dashboard.common import open_page, plain, readable, saving, status_name
 from careerpilot.dashboard.data import data_page, restore_section
+from careerpilot.dashboard.discovery import discovery_controls, show_evaluation_failures
 from careerpilot.dashboard.facts import facts_page
 from careerpilot.dashboard.preferences import preferences_page
 from careerpilot.dashboard.resumes import new_candidate_page, resume_page
 from careerpilot.dashboard.start import start_page
 from careerpilot.dashboard.tailoring import letter_section, resume_section
 from careerpilot.db import Application, AuditEvent, Candidate, Document, Job, open_database
+from careerpilot.discovery import evaluate_remaining_jobs, possible_duplicate_jobs
 from careerpilot.followup import (
     KINDS,
     accept,
@@ -54,13 +58,16 @@ from careerpilot.readiness import (
     refresh,
 )
 from careerpilot.reporting import (
+    RANKING_OPTIONS,
     applications_table,
+    eligibility_label,
     export_workbook,
     format_salary,
     history_table,
     jobs_table,
     progress_table,
     readiness_table,
+    restriction_reasons,
 )
 from careerpilot.resume import profile_from_yaml, profile_to_yaml
 from careerpilot.routes import (
@@ -80,6 +87,7 @@ from careerpilot.safety import (
 from careerpilot.schemas import (
     ApplicationAnswer,
     Availability,
+    CandidateProfile,
     EmployerRecord,
     EvaluationResult,
     Match,
@@ -185,16 +193,17 @@ def profile_editor(session, settings, ws: CandidateWorkspace | None) -> None:
 
 
 def show_evaluation(result: EvaluationResult) -> None:
-    if result.professional_score is not None:
-        fit, eligibility = st.columns(2)
-        fit.metric("Professional-fit score", f"{result.professional_score:g}")
-        eligibility.metric(
-            "Application eligibility",
-            "Restricted" if result.eligibility_restrictions else "No restriction found",
-        )
-    if result.eligibility_restrictions:
+    fit, eligibility = st.columns(2)
+    fit.metric(
+        "Professional-fit score",
+        f"{result.professional_score:g}"
+        if result.professional_score is not None else "Not available",
+    )
+    eligibility.metric("Application eligibility", eligibility_label(result))
+    st.caption("This assessment does not confirm eligibility or work authorization.")
+    if restrictions := restriction_reasons(result):
         st.subheader("Application restrictions")
-        for restriction in result.eligibility_restrictions:
+        for restriction in restrictions:
             st.warning(plain(restriction))
     if result.score_adjustments:
         st.caption("Applied adjustments: " + " ".join(result.score_adjustments))
@@ -254,6 +263,8 @@ def show_job(ws: CandidateWorkspace, job: Job) -> None:
     if job.application is None:
         for reason in find_duplicates(ws, job).reasons():
             st.warning(plain(reason))
+        for other in possible_duplicate_jobs(ws, job):
+            st.warning(plain(f"Possible duplicate posting: {other.title} ({other.source})"))
 
     if wishes := preferred(job.company, job.description, ws.profile.preferences):
         st.info(plain(f"You prefer this {', '.join(wishes)}"))
@@ -262,11 +273,17 @@ def show_job(ws: CandidateWorkspace, job: Job) -> None:
         a.metric("Score", f"{job.evaluation.score:g}")
         b.metric("Confidence", f"{job.evaluation.confidence:.0%}")
         c.metric("Recommendation", readable(job.evaluation.recommendation))
+        st.caption("Score is the adjusted application score.")
         st.caption(f"Assessed {job.evaluation.created_at.astimezone():%Y-%m-%d %H:%M:%S}")
         show_evaluation(EvaluationResult.model_validate(job.evaluation.result))
         if st.button("Recalculate match", key=f"recalculate-{ws.candidate.id}-{job.id}"):
             with saving(ws.session, "Match recalculated."):
                 evaluate_jobs(ws, [job])
+    elif job.description_complete and st.button(
+        "Assess job", key=f"assess-{ws.candidate.id}-{job.id}"
+    ):
+        with saving(ws.session, "Job assessed."):
+            evaluate_jobs(ws, [job])
 
     with st.expander("Description", expanded=not job.description_complete):
         if job.description_complete:
@@ -309,11 +326,44 @@ def in_plain_words(table):
 
 
 def jobs_page(ws: CandidateWorkspace) -> None:
+    discovery_controls(ws)
+    owner = ws.candidate.id
+    result_key = f"remaining-evaluation-{owner}"
+    if st.button("Evaluate remaining jobs", key=f"evaluate-remaining-{owner}"):
+        st.session_state.pop(result_key, None)
+        try:
+            with st.spinner("Evaluating remaining jobs"):
+                st.session_state[result_key] = evaluate_remaining_jobs(ws)
+        except AlreadyRunning:
+            st.error("Another discovery or evaluation is running for this candidate.")
+        except (ValueError, SQLAlchemyError):
+            ws.session.rollback()
+            st.error(
+                "Could not load remaining jobs. Check the database and settings before retrying."
+            )
+    if summary := st.session_state.get(result_key):
+        st.write(
+            f"Evaluated: {summary.evaluated} · Failed: {summary.failed} · "
+            f"Incomplete descriptions: {summary.incomplete} · Remaining: {summary.waiting}"
+        )
+        if summary.error:
+            st.error(summary.error)
+        show_evaluation_failures(summary)
+    selected = st.selectbox(
+        "Rank jobs by", list(RANKING_OPTIONS),
+        index=list(RANKING_OPTIONS).index(ws.profile.preferences.job_ranking),
+        format_func=RANKING_OPTIONS.get, key=f"ranking-{owner}",
+    )
+    if selected != ws.profile.preferences.job_ranking:
+        with saving(ws.session, "Job ranking saved."):
+            data = ws.profile.model_dump(mode="json")
+            data["preferences"]["job_ranking"] = selected
+            ws.candidate.profile = CandidateProfile.model_validate(data).model_dump(mode="json")
+            ws.audit("candidate", "jobs.ranking_saved")
     table = jobs_table(ws)
     if table.empty:
         st.info("No jobs yet. Open Add a job to enter the first one.")
         return
-    owner = ws.candidate.id
     a, b, c, d = st.columns([3, 2, 2, 2])
     search = a.text_input("Search title, employer or location", key=f"search-{owner}")
     recommendations = b.multiselect(
@@ -329,7 +379,18 @@ def jobs_page(ws: CandidateWorkspace) -> None:
     only = table["You prefer"].notna().any() and st.toggle(
         "Only employers and industries I prefer", key=f"preferred-{owner}"
     )
-    shown = table[table["Score"].fillna(0) >= minimum]
+    evaluations = st.multiselect(
+        "Evaluation status", sorted(table["Evaluation"].unique()), key=f"evaluation-filter-{owner}"
+    )
+    eligibility = st.multiselect(
+        "Application eligibility", sorted(table["Eligibility"].unique()),
+        key=f"eligibility-filter-{owner}",
+    )
+    strong = st.toggle("Only strong professional-fit matches", key=f"strong-fit-{owner}")
+    shown = table[
+        (table["Score"].notna() & (table["Score"] >= minimum))
+        | (table["Score"].isna() & (minimum == 0))
+    ]
     if only:
         shown = shown[shown["You prefer"].notna()]
     if search:
@@ -339,6 +400,17 @@ def jobs_page(ws: CandidateWorkspace) -> None:
         shown = shown[shown["Recommendation"].isin(recommendations)]
     if statuses:
         shown = shown[shown["Status"].isin(statuses)]
+    if evaluations:
+        shown = shown[shown["Evaluation"].isin(evaluations)]
+    if eligibility:
+        shown = shown[shown["Eligibility"].isin(eligibility)]
+    if strong:
+        threshold = load_scoring(ws.profile.scoring).recommendation.strong
+        shown = shown[shown["Professional fit"] >= threshold]
+    st.caption(
+        "Eligibility needs review when restrictions or relevant unknowns are found. "
+        "No restriction found is not confirmation of eligibility."
+    )
     st.caption(f"{len(shown)} of {len(table)} jobs. Select a row to see the details.")
     shown = shown.reset_index(drop=True)
     event = st.dataframe(
@@ -350,6 +422,7 @@ def jobs_page(ws: CandidateWorkspace) -> None:
         column_config={
             "Link": st.column_config.LinkColumn(display_text="Open"),
             "Confidence": st.column_config.NumberColumn(format="percent"),
+            "Score": st.column_config.NumberColumn("Adjusted score"),
         },
     )
     rows = event.selection.rows

@@ -17,8 +17,8 @@ CareerPilot is a program on your computer that helps you with a job search. It:
 
 **What it does not do today:**
 
-- It does not search live job websites. It starts **offline**, which means it contacts nothing outside your computer.
-  You add jobs yourself.
+- It starts **offline**, which means it contacts nothing outside your computer. You can add jobs yourself. Discovery from
+  configured Greenhouse and Lever boards requires authorized network access and has not yet been validated with live employers.
 - It does not send applications to real employers. You do that yourself, with what it prepares.
 
 ## Before you start
@@ -74,8 +74,10 @@ If you are not sure whether you have it already, go to Step 3. The installation 
 4. When it says `DONE`, press any key. If it says `PROBLEM` instead, see
    [If something goes wrong](#if-something-goes-wrong).
 
-Your data is never changed by the installation. You can start the file again at any time, also to install a newer
-version.
+The installer updates the program; it does not intentionally delete candidate data. Opening an updated version can
+automatically migrate the database schema, so an older version may no longer be able to read it. Before updating, close
+CareerPilot and preserve a complete copy of the data and the previous program; see the backup and rollback precautions in
+the [daily guide](DAILY_USER_GUIDE.md#personal-computer-acceptance-check).
 
 ## Start CareerPilot
 

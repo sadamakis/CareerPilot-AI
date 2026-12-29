@@ -10,7 +10,7 @@ import httpx
 
 from careerpilot.ai import interpret_requirements, stored_interpretations
 from careerpilot.ai_providers import AIUnavailable, Provider
-from careerpilot.db import Evaluation, Job, utcnow
+from careerpilot.db import Evaluation, Fact, Job, utcnow
 from careerpilot.matching.config import ScoringConfig, load_scoring
 from careerpilot.matching.engine import KnownFact, evaluate
 from careerpilot.schemas import CandidateProfile, JobPosting
@@ -30,7 +30,8 @@ class SourceReport:
 
 
 def evaluate_jobs(
-    ws: CandidateWorkspace, jobs: Iterable[Job] | None = None, rules: ScoringConfig | None = None
+    ws: CandidateWorkspace, jobs: Iterable[Job] | None = None, rules: ScoringConfig | None = None,
+    *, known_facts: list[Fact] | None = None,
 ) -> int:
     profile = ws.profile
     rules = rules or load_scoring(profile.scoring)
@@ -39,12 +40,16 @@ def evaluate_jobs(
     ranks = [rules.rank(level) for level in levels if level]
     if ranks != sorted(ranks):
         raise ValueError("The lowest level is above the highest level")
-    known = ws.facts()
+    known = ws.facts() if known_facts is None else known_facts
+    if any(f.candidate_id != ws.candidate.id for f in known):
+        raise ValueError("Facts must belong to the selected candidate")
     facts = [
-        KnownFact.parse(f.id, f.status, f.content) for f in ws.facts() if f.status != "rejected"
+        KnownFact.parse(f.id, f.status, f.content) for f in known if f.status != "rejected"
     ]
     count = 0
     for job in ws.jobs() if jobs is None else jobs:
+        if job.candidate_id != ws.candidate.id:
+            raise ValueError("Jobs must belong to the selected candidate")
         result = evaluate(
             posting_of(job),
             profile,

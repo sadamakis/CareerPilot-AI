@@ -12,6 +12,7 @@ from careerpilot.followup import add_message
 from careerpilot.history import record_external, submissions
 from careerpilot.packages import PackageAnswer, describe_document
 from careerpilot.policy import FormReport
+from careerpilot.resume import draft_profile, read_resume
 from careerpilot.safety import pause, pause_reason
 from careerpilot.services import evaluate_jobs
 from careerpilot.workflow import approve, move, prepare_package, request_authorization, shortlist
@@ -60,6 +61,26 @@ def test_every_page_renders(app, page):
     open_page(app, page)
     assert not app.exception
     assert app.header[0].value == page
+
+
+def test_extracted_qualifications_are_visible_for_review(app, ws, fictional_extraction_docx):
+    draft = draft_profile(read_resume("fictional.docx", fictional_extraction_docx))
+    for content in draft.facts():
+        if content.kind in {
+            "education", "certification", "professional_development", "publication",
+            "professional_link",
+        }:
+            ws.add_fact(content, "resume: fictional.docx")
+    ws.session.commit()
+    open_page(app, "My facts")
+    assert not app.exception
+    displayed = " ".join(str(item.value) for item in [*app.markdown, *app.caption])
+    for value in (
+        "Northglass University", "Southglass University", "Westglass College",
+        "Fictional Navigator Certification", "Lantern Guild", "Lantern Craft",
+        "Example Academy", "Mapping Tides", "Quiet Lanterns", "linkedin.com", "github.com",
+    ):
+        assert value in displayed
 
 
 def test_checking_rules_queues_an_exception_with_reasons(app, authorize):

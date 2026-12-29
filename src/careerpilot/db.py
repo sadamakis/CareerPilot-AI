@@ -119,6 +119,7 @@ class Job(CandidateOwned, Base):
     salary: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     posted_at: Mapped[datetime | None]
     requisition_keys: Mapped[list] = mapped_column(default=list)
+    source_metadata: Mapped[dict] = mapped_column(JSON, default=dict, server_default=text("'{}'"))
     discovered_at: Mapped[datetime] = mapped_column(default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
 

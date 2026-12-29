@@ -20,7 +20,7 @@ CareerPilot starts **offline**: it contacts nothing outside your computer.
 
 | Works today | Does not work today |
 |---|---|
-| Adding jobs by copying their details | Searching live job websites |
+| Adding jobs by copying their details | Live discovery has not yet been validated with real employers |
 | Scores and explanations | Reading a job page from its link |
 | Application kits, history, messages, follow-ups | Sending applications to real employers |
 | Backups of **fictional** data | Protected backups of real people's data |
@@ -61,16 +61,91 @@ saved. For each one, open the page **Jobs**, tick the box at the left of its row
 **When searching is available:** if your administrator is allowed to connect CareerPilot, use **Search job websites** on the
 same page.
 
+## Discover jobs from configured employers
+
+Discovery can read public Greenhouse and Lever job boards that you configure. It does not search every employer or submit
+applications. This feature has been tested only with fictional responses, not live employers.
+
+1. Select your candidate and open **Jobs**, then **Configure employers**.
+2. Select **Add an employer**, enter its display name, choose **greenhouse**, **lever**, or **lever-eu**, and enter its
+   board or site identifier (not the full web address). Use the identifier provided by the employer or administrator.
+3. Check **Enabled for discovery** and click **Save employer**. To stop searching an employer later, select it in the
+   same list, clear the checkbox, and save. Adding or enabling an employer does not contact it.
+4. CareerPilot starts offline. Only if the computer owner and any applicable IT policy authorize network access, ask
+   the administrator to configure an appropriate mode as described in [Execution mode](CONFIGURATION.md#execution-mode).
+   While offline, the button is disabled and existing jobs remain available.
+5. Click **Discover jobs now** once. Wait for the result: it lists retrieved, new, skipped, invalid, updated, and failed counts.
+   One employer's failure does not stop the others. Check its identifier or try again later if a source fails.
+6. By default, CareerPilot automatically assesses up to 25 newly saved jobs that have complete descriptions. The summary
+   reports how many were assessed, are waiting, have incomplete descriptions, or could not be assessed. It processes them
+   in discovery order, not in order of suitability. Jobs beyond the limit remain saved.
+7. Select a job in the table to read its description and open its original posting. To assess a waiting job, click
+   **Assess job**; if the description is incomplete, provide it first. To update an existing assessment, click
+   **Recalculate match**.
+
+Open **Automatic evaluation** on **Jobs** to turn automatic assessment off or set a lower batch limit. A later discovery
+does not automatically assess older waiting jobs. To assess waiting jobs, including previously failed assessments, click
+**Evaluate remaining jobs** on **Jobs**. Each click processes up to the configured limit (at most 25), even when automatic
+assessment is off. Incomplete descriptions are skipped; remaining includes those jobs and failures. The result reports
+failed job IDs and general error categories; correct the issue and retry. Existing assessments are not recalculated.
+Scoring uses local candidate facts and preferences; it does not contact an AI service or submit, shortlist, or approve
+anything.
+
+The same source posting is not added twice. Existing edits, assessments and application history are kept; available source
+metadata may be updated. Possible duplicates across sources are flagged rather than merged. Check warnings before applying.
+Some employers use other platforms, have no public board, or are not authorized under the current platform policy.
+Invalid postings are counted separately from already-saved postings. If the audit cannot be saved, CareerPilot reports the
+problem; jobs saved for earlier employers remain available.
+
+### Personal-computer acceptance check
+
+Only after you are authorized to install and use this build:
+
+1. Close CareerPilot completely. Preserve the previous working application files and a complete copy of the data folder in
+   a separate safe location. The usual data folder is `%LOCALAPPDATA%\CareerPilot\prod`; if your installation uses a custom
+   location, copy that instead. The existing CareerPilot backup is not encrypted and is only suitable for fictional data.
+2. Update the application using the [installation guide](INSTALLATION_GUIDE.md). Opening this build upgrades the database
+   to revision `0006`; a previous version may not be able to read it. If anything goes wrong, stop and restore both the
+   previous application and the matching pre-update data copy. Do not copy an old application over a migrated database.
+3. First check that your existing candidate, documents, facts, jobs, assessments and application history are present.
+   Do not delete the copies until you have verified them.
+4. On an authorized personal computer, close CareerPilot and open a new PowerShell window. For this window only, enter the
+   commands below, replacing `name of authorizing person` with the actual authorization. Testing mode permits approved
+   outside reads but does not permit submissions; it applies to the whole installation, not just one candidate.
+
+   ```powershell
+   $env:CAREERPILOT_MODE = "testing"
+   $env:CAREERPILOT_MODE_AUTHORIZED_BY = "name of authorizing person"
+   & "$env:LOCALAPPDATA\CareerPilot\venv\Scripts\careerpilot.exe" dashboard
+   ```
+
+5. Use a fictional candidate and an employer whose board you are permitted to read. Configure and enable its identifier as
+   above, then click **Discover jobs now**. Check the source link, description, evaluation summary, ranking choices and
+   manual reassessment. Run discovery a second time and check that no duplicate source posting is created.
+6. Disable the employer and close CareerPilot and that PowerShell window. Starting normally without those variables returns
+   to offline mode, unless they are configured elsewhere. Report errors rather than assuming live discovery works. This
+   acceptance check has not yet been performed.
+
 ## Look at the scores
 
-You see the score as soon as you add a job. The page **Jobs** lists all of them, the best at the top. Tick the box at the
-left of a row to see the details.
+The **Jobs** page lists assessed and unassessed jobs. Select a row to see its details.
+
+Use **Rank jobs by** to choose **Best opportunities to pursue**, **Highest professional-fit score**, or **Highest adjusted
+score**. Your choice is saved for your candidate. The default puts jobs with no restriction found before those needing
+verification, then uses adjusted score, professional fit, confidence, discovery time and job ID to break ties. Jobs that
+have not been assessed stay visible without an invented score. Use the evaluation, eligibility and strong-fit filters
+to narrow the list.
+
+The existing assessment combines candidate preferences and possible restrictions without identifying which were confirmed
+by an employer. Therefore, a listed restriction or relevant unknown is shown as **Needs verification**, not as a confirmed
+disqualification. **No restriction found** does not confirm eligibility or work authorization. Read the restriction
+reasons and the original posting before deciding. Ranking does not change application status or submit an application.
 
 ![The details of a job with a score of 97](images/job-details.png)
 
 | Word | Meaning |
 |---|---|
-| **Score** | How well the job fits you, from 0 to 100 |
+| **Score** | The adjusted application score, from 0 to 100; it may be capped for missing mandatory requirements or restrictions |
 | **Confidence** | How much CareerPilot could check. A high score with low confidence means "promising, but read it" |
 | **Strong** | Fits very well: 80 or more, and enough is known |
 | **Good** | 68 or more |
@@ -79,9 +154,10 @@ left of a row to see the details.
 | **You prefer** | An employer or industry you named as preferred. It does not change the score |
 | **Reject** | Something you excluded, such as a kind of job, a place or a word in the title. The reason is in red |
 
-The page now separates the **Professional-fit score** from **Application restrictions**. Professional fit is calculated before
-eligibility caps. The breakdown shows both configured weights and effective percentages. Location, compensation or other
-restrictions are shown separately; an unknown remote arrangement is not automatically a confirmed disqualification.
+The page separates the **Professional-fit score** from **Application restrictions**. Professional fit is calculated before
+caps for missing mandatory requirements or restrictions. The breakdown shows both configured weights and effective
+percentages. Location, compensation or other restrictions are shown separately; an unknown remote arrangement is not
+automatically a confirmed disqualification.
 
 - **Why it fits** and **Gaps** give the reasons. Open **Requirements** to see each one: *met*,
   *transferable* (you have something similar), *uncertain* or *missing*.

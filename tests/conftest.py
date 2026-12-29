@@ -1,9 +1,11 @@
+import io
 import ipaddress
 import socket
 from datetime import date
 from pathlib import Path
 
 import pytest
+from docx import Document
 
 from careerpilot.attempts import record_validation, start_attempt
 from careerpilot.db import open_database
@@ -18,6 +20,39 @@ from careerpilot.workspace import CandidateWorkspace
 
 EXAMPLE = Path(__file__).parents[1] / "examples" / "alex-example.profile.yaml"
 TODAY = date(2026, 1, 1)
+
+
+@pytest.fixture
+def fictional_extraction_docx():
+    document = Document()
+    document.add_paragraph("Robin Example")
+    document.add_paragraph("Education & Certifications")
+    document.add_paragraph("Northglass University")
+    document.add_paragraph("PhD\u00a0in Oceanography")
+    document.add_paragraph("Fictional Navigator Certification | Lantern Guild | 2021")
+    table = document.add_table(rows=5, cols=2)
+    for row, left, right in zip(
+        table.rows,
+        ["Education", "MSc in Cartography", "Southglass University", "Westglass College",
+         "BSc in Astronomy"],
+        [
+            "Selected Publications",
+            "Vale, A.; Frost, B. (2022). Mapping Tides. Journal of Fictional Seas, 12(3), 101-110.",
+            "Frost, B. (2023). Quiet Lanterns. Fictional Review, 8(2), 24-31.",
+            "",
+            "",
+        ],
+        strict=True,
+    ):
+        row.cells[0].text, row.cells[1].text = left, right
+    document.add_paragraph("Professional Training & Courses")
+    document.add_paragraph("Lantern Craft | Example Academy | 2024-06-15")
+    document.add_paragraph("Professional Links")
+    document.add_paragraph("https://www.linkedin.com/in/robin-example")
+    document.add_paragraph("https://github.com/robin-example")
+    content = io.BytesIO()
+    document.save(content)
+    return content.getvalue()
 
 DIRECTOR_DESCRIPTION = """
 About the role

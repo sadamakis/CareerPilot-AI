@@ -83,6 +83,11 @@ def _likeness(kind: str, a: dict, b: dict) -> int:
         ]
         return 3 if names[0] & names[1] else 0
     if kind == "education":
+        if not equal("level"):
+            return 0
+        if (PLACEHOLDER not in a["institution"] and PLACEHOLDER not in b["institution"]
+                and not equal("institution")):
+            return 0
         return 2 * equal("level") + 2 * equal("institution") + equal("field")
     if kind == "certification":
         return 3 if equal("name") else 0
@@ -105,9 +110,9 @@ def _merge(kind: str, old: dict, new: dict) -> dict:
         silent = value in _EMPTY or PLACEHOLDER in str(value)
         if kind == "experience" and key == "end":
             silent = False  # Without an end, it is the present job.
-        merged[key] = old[key] if silent else value
-        if _plain(old[key]) == _plain(merged[key]):
-            merged[key] = old[key]  # Only written differently.
+        merged[key] = old.get(key) if silent else value
+        if _plain(old.get(key)) == _plain(merged[key]):
+            merged[key] = old.get(key)  # Only written differently.
     if kind == "skill":
         merged["name"], merged["aliases"] = old["name"], old["aliases"]
     return merged
@@ -143,7 +148,9 @@ def compare(ws: CandidateWorkspace, draft: ProfileFile) -> Comparison:
         old = known[partner[n]]
         merged = _merge(old.kind, old.content, new.model_dump(mode="json"))
         fields = tuple(
-            (k, old.content[k], v) for k, v in merged.items() if v != old.content[k] and k != "kind"
+            (k, old.content.get(k), v)
+            for k, v in merged.items()
+            if v != old.content.get(k) and k != "kind"
         )
         if not fields:
             same += 1

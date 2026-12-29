@@ -86,6 +86,7 @@ class ProfessionalDevelopment(Model):
     course_title: str
     provider: str | None = None
     completion_year: int | None = Field(default=None, ge=1900, le=2100)
+    completion_date: str | None = None
     topics: list[str] = []
     certificate_status: str | None = None
 
@@ -93,6 +94,7 @@ class ProfessionalDevelopment(Model):
 class Publication(Model):
     kind: Literal["publication"] = "publication"
     title: str
+    citation: str | None = None
     authors: list[str] = []
     year: int | None = Field(default=None, ge=1000, le=2100)
     publication_name: str | None = None
@@ -252,6 +254,7 @@ class CompensationPreference(Model):
 
 
 class Preferences(Model):
+    job_ranking: Literal["opportunities", "professional_fit", "adjusted_score"] = "opportunities"
     target_titles: list[str] = []
     excluded_title_keywords: list[str] = []
     minimum_level: str | None = None
@@ -346,12 +349,36 @@ class AdzunaSearch(Model):
     pages: int = Field(default=1, ge=1, le=10)
 
 
+class DiscoveryEmployer(Model):
+    name: str = Field(min_length=1, max_length=200)
+    provider: Literal["greenhouse", "lever", "lever-eu"]
+    identifier: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$")
+    enabled: bool = False
+
+    @field_validator("name")
+    @classmethod
+    def _name_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Enter an employer name")
+        return value.strip()
+
+
 class Discovery(Model):
     title_keywords: list[str] = []
     greenhouse_boards: list[str] = []
     lever_sites: list[str] = []
     lever_eu_sites: list[str] = []
     adzuna_searches: list[AdzunaSearch] = []
+    employers: list[DiscoveryEmployer] = []
+    automatic_evaluation: bool = True
+    evaluation_limit: int = Field(default=25, ge=1, le=25)
+
+    @model_validator(mode="after")
+    def _unique_employers(self) -> Discovery:
+        identities = [(e.provider, e.identifier.casefold()) for e in self.employers]
+        if len(identities) != len(set(identities)):
+            raise ValueError("Each platform and employer identifier must be unique")
+        return self
 
 
 class CandidateProfile(Model):
@@ -451,6 +478,7 @@ class JobPosting(Model):
     posted_at: datetime | None = None
     # Identifiers of the underlying opening, which may be advertised by several postings.
     requisition_keys: list[str] = []
+    source_metadata: dict = {}
 
 
 # --- Evaluation ------------------------------------------------------------------------

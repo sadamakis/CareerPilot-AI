@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
 
@@ -29,6 +30,38 @@ class JobSource(Protocol):
     label: str
 
     def fetch(self) -> Iterator[JobPosting]: ...
+
+
+@dataclass
+class FetchReport:
+    postings: list[JobPosting]
+    retrieved: int
+    invalid: int
+
+
+def _collect_postings(
+    items: Iterator[object], parse: Callable[[dict], JobPosting], *, id_field: str, title_field: str
+) -> FetchReport:
+    postings: list[JobPosting] = []
+    retrieved = invalid = 0
+    for raw in items:
+        retrieved += 1
+        try:
+            if not isinstance(raw, dict):
+                raise ValueError("Invalid posting")
+            identifier, title = raw.get(id_field), raw.get(title_field)
+            if (
+                isinstance(identifier, bool)
+                or not isinstance(identifier, (int, str))
+                or not str(identifier).strip()
+                or not isinstance(title, str)
+                or not title.strip()
+            ):
+                raise ValueError("Missing posting identity")
+            postings.append(parse(raw))
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
+            invalid += 1
+    return FetchReport(postings, retrieved, invalid)
 
 
 def _parse_datetime(value: str | None) -> datetime | None:
@@ -121,16 +154,31 @@ def greenhouse_form(raw: dict) -> FormReport:
 class GreenhouseBoard:
     """Public Greenhouse Job Board API; no key needed to read."""
 
-    def __init__(self, client: httpx.Client, board: str):
+    def __init__(self, client: httpx.Client, board: str, company: str | None = None):
         self.client, self.board = client, board
+        self.company = company
         self.label = f"greenhouse:{board}"
         self.base = f"{GREENHOUSE_API}/{board}"
 
-    def fetch(self) -> Iterator[JobPosting]:
-        company = get_json(self.client, self.base).get("name")
+    def _raw_postings(self) -> Iterator[object]:
         data = get_json(self.client, f"{self.base}/jobs", {"content": "true"})
-        for raw in data["jobs"]:
+        if not isinstance(data, dict) or not isinstance(data.get("jobs"), list):
+            raise ValueError("Invalid Greenhouse posting list")
+        yield from data["jobs"]
+
+    def fetch(self) -> Iterator[JobPosting]:
+        company = self.company or get_json(self.client, self.base).get("name")
+        for raw in self._raw_postings():
+            if not isinstance(raw, dict):
+                raise ValueError("Invalid Greenhouse posting")
             yield self._posting(raw, company)
+
+    def fetch_report(self) -> FetchReport:
+        company = self.company or get_json(self.client, self.base).get("name")
+        return _collect_postings(
+            self._raw_postings(), lambda raw: self._posting(raw, company),
+            id_field="id", title_field="title",
+        )
 
     def fetch_one(self, job_id: str) -> JobPosting:
         company = get_json(self.client, self.base).get("name")
@@ -150,6 +198,8 @@ class GreenhouseBoard:
     def _posting(self, raw: dict, company: str | None) -> JobPosting:
         company = raw.get("company_name") or company or self.board
         internal_id = raw.get("internal_job_id")
+        description = html_to_text(raw.get("content") or "", escaped=True)
+        workplace = (raw.get("workplace_type") or "").lower().replace("on-site", "onsite")
         return JobPosting(
             source=self.label,
             source_job_id=str(raw["id"]),
@@ -159,12 +209,19 @@ class GreenhouseBoard:
             url=raw.get("absolute_url"),
             apply_url=raw.get("absolute_url"),
             platform="greenhouse",
-            description=html_to_text(raw.get("content") or "", escaped=True),
+            description=description,
+            description_complete=bool(description.strip()),
+            arrangement=workplace if workplace in ("remote", "hybrid", "onsite") else None,
             posted_at=_parse_datetime(raw.get("first_published") or raw.get("updated_at")),
             requisition_keys=[
                 *([f"greenhouse-job:{internal_id}"] if internal_id else []),
                 *requisition_key(company, raw.get("requisition_id")),
             ],
+            source_metadata={
+                key: raw[key]
+                for key in ("departments", "offices", "workplace_type")
+                if raw.get(key) is not None
+            },
         )
 
 
@@ -172,31 +229,53 @@ class LeverSite:
     """Public Lever Postings API; no key needed to read."""
 
     PAGE = 100
+    MAX_PAGES = 100
 
-    def __init__(self, client: httpx.Client, site: str, instance: str = "lever"):
+    def __init__(
+        self, client: httpx.Client, site: str, instance: str = "lever", company: str | None = None
+    ):
         self.client, self.site = client, site
+        self.company = company
         self.label = f"{instance}:{site}"
         self.base = f"{LEVER_APIS[instance]}/{site}"
 
-    def fetch(self) -> Iterator[JobPosting]:
+    def _raw_postings(self) -> Iterator[object]:
         skip = 0
-        while True:
+        for _ in range(self.MAX_PAGES):
             page = get_json(
                 self.client, self.base, {"mode": "json", "skip": skip, "limit": self.PAGE}
             )
-            yield from map(self._posting, page)
+            if not isinstance(page, list):
+                raise ValueError("Invalid Lever posting list")
+            yield from page
             if len(page) < self.PAGE:
                 return
             skip += self.PAGE
+        raise ValueError("Lever pagination exceeded the supported limit")
+
+    def fetch(self) -> Iterator[JobPosting]:
+        for raw in self._raw_postings():
+            if not isinstance(raw, dict):
+                raise ValueError("Invalid Lever posting")
+            yield self._posting(raw)
+
+    def fetch_report(self) -> FetchReport:
+        return _collect_postings(
+            self._raw_postings(), self._posting, id_field="id", title_field="text"
+        )
 
     def fetch_one(self, job_id: str) -> JobPosting:
         return self._posting(get_json(self.client, f"{self.base}/{job_id}", {"mode": "json"}))
 
     def _posting(self, raw: dict) -> JobPosting:
         categories = raw.get("categories") or {}
-        sections = [raw.get("description") or ""]
-        sections += [f"<h3>{s['text']}</h3>{s['content']}" for s in raw.get("lists") or []]
-        sections.append(raw.get("additional") or "")
+        sections = [raw.get("description") or raw.get("descriptionPlain") or ""]
+        sections += [
+            f"<h3>{s.get('text') or ''}</h3>{s.get('content') or ''}"
+            for s in raw.get("lists") or []
+        ]
+        sections.append(raw.get("additional") or raw.get("additionalPlain") or "")
+        description = html_to_text("".join(sections))
 
         pay, salary = raw.get("salaryRange") or {}, None
         if pay.get("min") or pay.get("max"):
@@ -215,16 +294,26 @@ class LeverSite:
             source=self.label,
             source_job_id=raw["id"],
             title=raw["text"].strip(),
-            company=self.site.replace("-", " ").title(),
+            company=self.company or self.site.replace("-", " ").title(),
             location="; ".join(filter(None, locations)) or None,
             url=raw.get("hostedUrl"),
             apply_url=raw.get("applyUrl"),
             platform="lever",
-            description=html_to_text("".join(sections)),
+            description=description,
+            description_complete=bool(description.strip()),
             employment_type=parse_employment_type(categories.get("commitment")),
             arrangement=workplace if workplace in ("remote", "hybrid", "onsite") else None,
             salary=salary,
             posted_at=datetime.fromtimestamp(created / 1000, UTC) if created else None,
+            source_metadata={
+                key: value
+                for key, value in {
+                    "department": categories.get("department"),
+                    "team": categories.get("team"),
+                    "workplace_type": raw.get("workplaceType"),
+                }.items()
+                if value is not None
+            },
         )
 
 

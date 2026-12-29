@@ -13,11 +13,13 @@ from careerpilot.db import Application, Job
 from careerpilot.history import applied_status, submissions
 from careerpilot.matching.preferred import preferred
 from careerpilot.readiness import METRIC_NAMES, Rate, Readiness, refresh, snapshots
+from careerpilot.schemas import EvaluationResult, Importance, Match
 from careerpilot.workspace import CandidateWorkspace
 
 JOB_COLUMNS = [
-    "ID", "Score", "Confidence", "Recommendation", "Title", "Employer", "Location", "You prefer",
-    "Role type", "Arrangement", "Employment", "Salary", "Status", "Source", "Discovered", "Link",
+    "ID", "Score", "Professional fit", "Eligibility", "Restrictions", "Evaluation", "Confidence",
+    "Recommendation", "Title", "Employer", "Location", "You prefer", "Role type", "Arrangement",
+    "Employment", "Salary", "Status", "Source", "Discovered", "Link",
 ]  # fmt: skip
 APPLICATION_COLUMNS = [
     "ID", "Job ID", "Title", "Employer", "Status", "Score", "Submitted", "Confirmation",
@@ -47,15 +49,67 @@ def _status(job: Job, applied: dict[int, str]) -> str:
     return "new" if job.description_complete else "needs description"
 
 
+RANKING_OPTIONS = {
+    "opportunities": "Best opportunities to pursue",
+    "professional_fit": "Highest professional-fit score",
+    "adjusted_score": "Highest adjusted score",
+}
+
+
+def restriction_reasons(result: EvaluationResult) -> list[str]:
+    return list(dict.fromkeys([*result.eligibility_restrictions, *result.blockers]))
+
+
+def eligibility_label(result: EvaluationResult) -> str:
+    """Existing blockers can be preferences; none proves a confirmed employer restriction."""
+    location = result.dimension("location")
+    uncertain = any(
+        requirement.importance is Importance.MANDATORY
+        and requirement.match in (Match.UNCERTAIN, Match.TRANSFERABLE)
+        for requirement in result.requirements
+    )
+    if restriction_reasons(result) or uncertain or location is None or location.score is None:
+        return "Needs verification"
+    return "No restriction found"
+
+
+def _descending(value: float | None) -> tuple[bool, float]:
+    return value is None, -value if value is not None else 0
+
+
 def jobs_table(ws: CandidateWorkspace) -> pd.DataFrame:
     rows = []
     jobs = ws.jobs()
     applied = applied_status(ws, jobs)
     wishes = ws.profile.preferences
+    results = {
+        job.id: EvaluationResult.model_validate(job.evaluation.result)
+        for job in jobs if job.evaluation
+    }
+
+    def rank(job: Job) -> tuple:
+        e, result = job.evaluation, results.get(job.id)
+        fit = result.professional_score if result else None
+        score = e.score if e else None
+        confidence = e.confidence if e else None
+        common = (*_descending(confidence), -job.discovered_at.timestamp(), job.id)
+        if wishes.job_ranking == "professional_fit":
+            return (e is None, *_descending(fit), *common)
+        if wishes.job_ranking == "adjusted_score":
+            return (e is None, *_descending(score), *_descending(fit), *common)
+        category = 1 if result and eligibility_label(result) == "Needs verification" else 0
+        return (e is None, category, *_descending(score), *_descending(fit), *common)
+
+    jobs.sort(key=rank)
     for job in jobs:
         e = job.evaluation
+        result = results.get(job.id)
         rows.append([
-            job.id, e and e.score, e and e.confidence, e and e.recommendation, job.title,
+            job.id, e.score if e else None, result.professional_score if result else None,
+            eligibility_label(result) if result else "Not assessed",
+            "; ".join(restriction_reasons(result)) if result else "",
+            "Evaluated" if e else "Not yet evaluated",
+            e.confidence if e else None, e.recommendation if e else None, job.title,
             job.company, job.location,
             "; ".join(preferred(job.company, job.description, wishes)) or None,
             e and e.role_type, job.arrangement, job.employment_type,
@@ -63,7 +117,7 @@ def jobs_table(ws: CandidateWorkspace) -> pd.DataFrame:
             job.discovered_at.astimezone().date(), job.url,
         ])  # fmt: skip
     table = pd.DataFrame(rows, columns=JOB_COLUMNS)
-    return table.sort_values(["Score", "Confidence"], ascending=False, ignore_index=True)
+    return table
 
 
 def applications_table(ws: CandidateWorkspace) -> pd.DataFrame:

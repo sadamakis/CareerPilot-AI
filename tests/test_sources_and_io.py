@@ -243,6 +243,122 @@ Statistics, Probability, Model Evaluation, A/B Testing
     }
 
 
+def test_mixed_docx_sections_are_separate_and_keep_their_details(fictional_extraction_docx):
+    draft = draft_profile(read_resume("fictional.docx", fictional_extraction_docx))
+    assert [(e.level, e.institution) for e in draft.education] == [
+        ("doctorate", "Northglass University"),
+        ("master", "Southglass University"),
+        ("bachelor", "Westglass College"),
+    ]
+    [certificate] = draft.certifications
+    assert (certificate.name, certificate.organization, certificate.issue_date) == (
+        "Fictional Navigator Certification", "Lantern Guild", "2021"
+    )
+    [course] = draft.professional_development
+    assert (course.course_title, course.provider, course.completion_date) == (
+        "Lantern Craft", "Example Academy", "2024-06-15"
+    )
+    assert [
+        (p.title, p.authors, p.year, p.publication_name, p.volume, p.issue, p.pages)
+        for p in draft.publications
+    ] == [
+        ("Mapping Tides", ["Vale, A.", "Frost, B."], 2022,
+         "Journal of Fictional Seas", "12", "3", "101-110"),
+        ("Quiet Lanterns", ["Frost, B."], 2023, "Fictional Review", "8", "2", "24-31"),
+    ]
+    assert len(draft.professional_links) == 2
+    assert draft.experience == [] and draft.skills == []
+
+
+def test_ambiguous_adjacent_school_is_not_assigned_to_multiple_degrees():
+    draft = draft_profile(
+        "Robin Example\nEducation\nPhD in Oceanography\nMSc in Cartography\n"
+        "Northglass University\n"
+    )
+    assert all("REVIEW" in e.institution for e in draft.education)
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        "Northglass University\nPhD in Oceanography\nSouthglass University\nMSc in Cartography",
+        "PhD in Oceanography\nNorthglass University\nMSc in Cartography\nSouthglass University",
+    ],
+)
+def test_degree_institution_pairing_in_both_orders(lines):
+    draft = draft_profile(f"Robin Example\nEducation\n{lines}")
+    assert [(e.level, e.institution) for e in draft.education] == [
+        ("doctorate", "Northglass University"), ("master", "Southglass University")
+    ]
+
+
+def test_interrupted_education_does_not_borrow_a_school_from_the_next_section():
+    draft = draft_profile(
+        "Robin Example\nEducation\nPhD in Oceanography\nCertifications\n"
+        "Navigator, certified by Lantern Guild, 2021\nEducation\n"
+        "Southglass University\nMSc in Cartography"
+    )
+    assert "REVIEW" in draft.education[0].institution
+    assert draft.education[1].institution == "Southglass University"
+    assert (draft.certifications[0].organization, draft.certifications[0].issue_date) == (
+        "Lantern Guild", "2021"
+    )
+
+
+def test_publication_fallback_preserves_the_original_without_guessing_pages():
+    text = "Robin Example\nPublications\nFrost, B. (2022). An unconventional citation."
+    [publication] = draft_profile(text).publications
+    assert publication.citation == publication.title == "Frost, B. (2022). An unconventional citation."
+    assert publication.year == 2022 and publication.pages is None
+
+
+def test_publication_doi_is_not_a_professional_link():
+    draft = draft_profile(
+        "Robin Example\nPublications\n"
+        "Frost, B. (2022). Paper. Fictional Journal, 2(1), 10-12. https://doi.org/10.1234/abc\n"
+        "Professional Links\nhttps://www.linkedin.com/in/robin-example\n"
+        "https://github.com/robin-example"
+    )
+    assert len(draft.professional_links) == 2
+    assert draft.publications[0].doi == "10.1234/abc"
+
+
+def test_publications_in_one_paragraph_are_not_combined():
+    draft = draft_profile(
+        "Robin Example\nPublications\n"
+        "Vale, A. (2022). Mapping Tides. Fictional Seas, 12(3), 101-110.; "
+        "Frost, B. (2023). Quiet Lanterns. Fictional Review, 8(2), 24-31."
+    )
+    assert [publication.title for publication in draft.publications] == [
+        "Mapping Tides", "Quiet Lanterns"
+    ]
+
+
+def test_ambiguous_multiple_citations_are_kept_for_classification():
+    text = "Vale wrote a paper in 2022 and Frost wrote another in 2023"
+    draft = draft_profile(f"Robin Example\nPublications\n{text}")
+    assert draft.publications == []
+    assert [entry.text for entry in draft.needs_classification] == [text]
+
+
+def test_credentials_preserve_full_dates_and_unclassified_mixed_entries():
+    draft = draft_profile(
+        "Robin Example\nEducation and Professional Development\n"
+        "Unclear fellowship at an observatory\n"
+        "Lantern Course | Example Academy | June 15, 2024\n"
+        "Professional Certifications\nNavigator, issued by Lantern Guild, 15 May 2021"
+    )
+    [course] = draft.professional_development
+    [certificate] = draft.certifications
+    assert (course.provider, course.completion_date, course.completion_year) == (
+        "Example Academy", "June 15, 2024", 2024
+    )
+    assert (certificate.organization, certificate.issue_date) == ("Lantern Guild", "15 May 2021")
+    assert [entry.text for entry in draft.needs_classification] == [
+        "Unclear fellowship at an observatory"
+    ]
+
+
 def test_resume_draft_from_docx():
     document = Document()
     for line in (
