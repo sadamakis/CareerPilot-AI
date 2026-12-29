@@ -16,9 +16,15 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Frame, Locator, Page
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
-from careerpilot.answers import Answer, JobContext, find_answer, plain_words, skills_mentioned
-from careerpilot.db import Document, Fact, Job
-from careerpilot.packages import PackageAnswer, PackageContent, PackageDeclaration, PackageDocument
+from careerpilot.answers import Answer, JobContext, find_answer, plain_words
+from careerpilot.db import Document, Fact
+from careerpilot.packages import (
+    PackageAnswer,
+    PackageContent,
+    PackageDeclaration,
+    PackageDocument,
+    upload_kind,
+)
 from careerpilot.places import country_names, state_names
 from careerpilot.policy import FormField, FormReport
 from careerpilot.workspace import CandidateWorkspace
@@ -289,11 +295,8 @@ def plan_answers(
         # A value the site filled in would be a statement by the candidate, so it needs an answer.
         needed = item.required or (item.prefilled and item.kind != "checkbox")
         if item.kind == "file":
-            label = plain_words(item.label)
-            if "cover letter" in label:
-                plan.uploads[item.name] = "cover_letter"
-            elif re.search(r"\b(resume|résumé|cv)\b", label):
-                plan.uploads[item.name] = "resume"
+            if kind := upload_kind(item.label):
+                plan.uploads[item.name] = kind
             elif needed:
                 form.unanswered_questions.append(item.label)
             continue
@@ -321,11 +324,6 @@ def plan_answers(
         elif needed:
             form.unanswered_questions.append(item.label)
     return plan
-
-
-def accepts(item: FormField, filename: str) -> bool:
-    allowed = [a.strip().lower() for a in item.accept.split(",") if a.strip().startswith(".")]
-    return not allowed or filename.lower().endswith(tuple(allowed))
 
 
 # --- Filling and checking ---------------------------------------------------------------
@@ -472,8 +470,3 @@ def next_page(page: Window, before: FormReport, timeout: int) -> FormReport | No
         if [f.name for f in now.fields] != shown and (now.fields or now.last_page):
             return now
     return None
-
-
-def posting_skills(job: Job, facts: list[Fact]) -> list[Fact]:
-    """Confirmed skills that the job description mentions."""
-    return skills_mentioned(job.description, facts)

@@ -31,6 +31,7 @@ FAULTS = {
     "ambiguous_place": "offers two matching places in a search box",
     "login": "asks for an account",
     "new_question": "has a question the candidate has not answered",
+    "letter_required": "requires a cover letter",
     "unavailable": "answers with a server error",
     "down_once": "answers with a server error the second time it is opened",
     "slow": "takes too long to load",
@@ -309,6 +310,11 @@ class _Handler(BaseHTTPRequestHandler):
         shown = "".join(f"<li>{escape(e)}</li>" for e in errors or [])
         notice = f"<ul role=alert data-application-rejected>{shown}</ul>" if shown else ""
         page = _LONG_FORM if self._long else _FORM
+        if self._fault == "letter_required":
+            page = page.replace(
+                'Cover letter</label>\n<input id="letter"',
+                'Cover letter *</label>\n<input required id="letter"',
+            )
         framed = self.path.startswith("/jobs/3")
         return page % {
             "title": escape(self._job["title"]),

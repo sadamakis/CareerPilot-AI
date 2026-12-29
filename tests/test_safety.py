@@ -14,7 +14,7 @@ from careerpilot.attempts import (
     finish_attempt,
     recover_interrupted,
 )
-from careerpilot.automation.demo import demo_profile
+from careerpilot.automation.demo import demo_profile, give_resume
 from careerpilot.automation.runner import run
 from careerpilot.automation.testsite import LocalSite, import_test_job
 from careerpilot.cli import main
@@ -196,6 +196,7 @@ def test_readiness_shows_the_pause(ws, ready):
 @pytest.fixture
 def me(session, settings):
     ws = CandidateWorkspace.import_profile(session, demo_profile(), settings, confirm_facts=True)
+    give_resume(ws)
     session.commit()
     return ws
 

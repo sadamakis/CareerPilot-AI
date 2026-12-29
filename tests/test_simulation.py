@@ -9,20 +9,22 @@ from collections import Counter
 from datetime import timedelta
 
 import pytest
+from pdfs import resume_with_skills
 
 from careerpilot import attempts as attempts_module
 from careerpilot.approvals import LIFETIME
 from careerpilot.attempts import attempts
 from careerpilot.automation import runner
-from careerpilot.automation.demo import demo_profile
+from careerpilot.automation.demo import demo_profile, give_resume
 from careerpilot.automation.market import EMPLOYERS, Market, number
 from careerpilot.automation.runner import run
-from careerpilot.db import ApplicationPackage, AuditEvent, Document
+from careerpilot.db import ApplicationPackage, AuditEvent, Document, JobDocument
 from careerpilot.history import submissions
 from careerpilot.packages import content_of, latest_package
 from careerpilot.readiness import measure
 from careerpilot.safety import pause_reason, resume
 from careerpilot.services import discover
+from careerpilot.versions import choose_resume
 from careerpilot.workflow import approve, awaiting_approval
 from careerpilot.workspace import CandidateWorkspace, digest
 
@@ -38,6 +40,9 @@ def person(session, settings, slug, name, **rules):
         update={"slug": slug, "name": name, "contact": contact, "authorization": authorization}
     )
     ws = CandidateWorkspace.import_profile(session, data, settings, confirm_facts=True)
+    give_resume(ws)
+    # Room for tailoring: a skill the postings ask for stands at the end.
+    choose_resume(ws, ws.add_document("resume", "resume.docx", resume_with_skills(ws, "Tableau")))
     session.commit()
     return ws
 
@@ -114,6 +119,22 @@ def verify(market, people):
                 assert received.files == {
                     d.field: (d.filename, d.sha256) for d in content.documents
                 }
+                for item in content.documents:
+                    document = ws.get(Document, item.document_id)
+                    if document.kind == "resume":
+                        continue  # The candidate's own file.
+                    versions = ws.session.scalars(
+                        ws.query(JobDocument).where(
+                            JobDocument.document_id == document.id,
+                            JobDocument.job_id == application.job_id,
+                        )
+                    )
+                    sent = sending[-1].submitting_at
+                    assert any(
+                        v.approved_at and v.approved_at <= sent
+                        and (v.ended_at is None or v.ended_at >= sent) for v in versions
+                    ), "sent without approval of this document for this job"  # fmt: skip
+                    figures[f"approved {item.kind}"] += 1
         metrics = measure(ws)
         assert metrics.autonomous_submissions.total == metrics.supervised_submissions.total == 0
     return figures

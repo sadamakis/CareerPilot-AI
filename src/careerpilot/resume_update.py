@@ -21,7 +21,17 @@ from careerpilot.workspace import PLACEHOLDER, CandidateWorkspace, digest
 
 _CONTENT = TypeAdapter(FactContent)
 # What the resume reader looks for. Nothing else can be "missing" from a resume.
-READ = ("contact", "experience", "education", "skill")
+READ = (
+    "contact",
+    "experience",
+    "education",
+    "skill",
+    "certification",
+    "professional_development",
+    "publication",
+    "professional_link",
+    "needs_classification",
+)
 _EMPTY = (None, "", [])
 
 
@@ -74,6 +84,16 @@ def _likeness(kind: str, a: dict, b: dict) -> int:
         return 3 if names[0] & names[1] else 0
     if kind == "education":
         return 2 * equal("level") + 2 * equal("institution") + equal("field")
+    if kind == "certification":
+        return 3 if equal("name") else 0
+    if kind == "professional_development":
+        return 3 if equal("course_title") else 0
+    if kind == "publication":
+        return 3 if equal("title") else 0
+    if kind == "professional_link":
+        return 3 if equal("url") else 0
+    if kind == "needs_classification":
+        return 3 if equal("text") else 0
     overlap = a["start"] < (b["end"] or "9999") and b["start"] < (a["end"] or "9999")
     return 2 * equal("company") + 2 * equal("title") + 2 * equal("start") + overlap
 
@@ -132,7 +152,14 @@ def compare(ws: CandidateWorkspace, draft: ProfileFile) -> Comparison:
         else:
             changes.append(Change("changed", _CONTENT.validate_python(merged), old, fields))
     for m, old in enumerate(known):
-        if m not in partner.values() and old.kind != "contact":
+        if m not in partner.values() and old.kind not in (
+            "contact",
+            "certification",
+            "professional_development",
+            "publication",
+            "professional_link",
+            "needs_classification",
+        ):
             changes.append(Change("missing", _CONTENT.validate_python(old.content), old))
     order = {"new": 0, "changed": 1, "missing": 2}
     changes.sort(key=lambda c: (order[c.action], READ.index(c.content.kind)))

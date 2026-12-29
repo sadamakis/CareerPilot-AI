@@ -23,7 +23,13 @@ KINDS = {
     "skill": "Skill",
     "education": "Education",
     "certification": "Certificate",
+    "professional_development": "Professional development",
+    "publication": "Publication",
+    "professional_link": "Professional link",
+    "needs_classification": "Needs classification",
     "industry": "Industry you have worked in",
+    "accomplishment": "Accomplishment",
+    "statement": "Sentence to reuse",
     "residence": "Where you live",
     "work_authorization": "Work rights",
     "employer_record": "Everyone you worked for",
@@ -34,7 +40,7 @@ KINDS = {
 # Kept in one place; there can only be one of each, and the Answers page creates them.
 _NOT_ADDED_HERE = (
     "contact", "residence", "employer_record", "availability", "salary_expectation",
-    "work_authorization", "answer",
+    "work_authorization", "answer", "accomplishment", "statement",
 )  # fmt: skip
 _STATUS = {"unverified": "To check", "verified": "Confirmed", "rejected": "Not used"}
 _MONTHS = (
@@ -47,12 +53,43 @@ _LEVELS = {
     "master": "Master",
     "doctorate": "Doctorate",
 }
+_CLASSIFY_TO = {
+    "Job": "experience",
+    "Education": "education",
+    "Certificate": "certification",
+    "Professional development": "professional_development",
+    "Publication": "publication",
+    "Professional link": "professional_link",
+    "Skill": "skill",
+}
 _LABELS = {
     "title": "Job title", "company": "Employer", "start": "From", "end": "Until",
     "people_managed": "People you led", "domains": "Fields of work", "highlights": "What you did",
     "years": "Years of experience", "aliases": "Other names", "level": "Degree", "field": "Subject",
     "institution": "School", "links": "Web links", "authorized": "May work there",
-    "needs_sponsorship": "Needs sponsorship", "complete": "The list is complete",
+    "text": "Your words", "use": "Used in", "needs_sponsorship": "Needs sponsorship",
+    "complete": "The list is complete",
+    "organization": "Issuing organization",
+    "issue_date": "Issue date",
+    "expiration_date": "Expiration date",
+    "credential_id": "Credential ID",
+    "verification_url": "Verification URL",
+    "course_title": "Course title",
+    "provider": "Provider",
+    "completion_year": "Completion year",
+    "topics": "Topics",
+    "certificate_status": "Certificate status",
+    "authors": "Authors",
+    "year": "Year",
+    "publication_name": "Journal or publisher",
+    "volume": "Volume",
+    "issue": "Issue",
+    "pages": "Pages",
+    "doi": "DOI",
+    "url": "URL",
+    "publication_type": "Publication type",
+    "label": "Link type",
+    "section": "Section",
 }  # fmt: skip
 
 
@@ -152,10 +189,62 @@ def _fields(kind: str, now: dict) -> dict:
                 "field": text("Subject", "field", right),
                 "institution": text("School", "institution"),
             }  # fmt: skip
-        case "certification" | "industry":
+        case "certification":
+            return {
+                "name": text("Credential name", "name"),
+                "aliases": listing("Other names for it", "aliases"),
+                "organization": text("Issuing organization", "organization"),
+                "issue_date": text("Issue date", "issue_date"),
+                "expiration_date": text("Expiration date", "expiration_date"),
+                "credential_id": text("Credential ID", "credential_id"),
+                "verification_url": text("Verification URL", "verification_url"),
+            }
+        case "professional_development":
+            return {
+                "course_title": text("Course title", "course_title"),
+                "provider": text("Provider", "provider"),
+                "completion_year": text("Completion year", "completion_year"),
+                "topics": listing("Topics, one per line", "topics"),
+                "certificate_status": text("Certificate status", "certificate_status"),
+            }
+        case "publication":
+            return {
+                "title": text("Title", "title"),
+                "authors": listing("Authors, one per line", "authors"),
+                "year": text("Year", "year"),
+                "publication_name": text("Journal, conference or publisher", "publication_name"),
+                "volume": text("Volume", "volume"),
+                "issue": text("Issue", "issue"),
+                "pages": text("Page range", "pages"),
+                "doi": text("DOI", "doi"),
+                "url": text("URL", "url"),
+                "publication_type": text("Publication type", "publication_type") or "article",
+            }
+        case "professional_link":
+            return {
+                "label": text("Link type", "label"),
+                "url": text("URL", "url"),
+            }
+        case "needs_classification":
+            return {
+                "text": text("Text", "text"),
+                "section": text("Section", "section"),
+            }
+        case "industry":
             return {
                 "name": text("Name", "name"),
                 "aliases": listing("Other names for it", "aliases"),
+            }
+        case "accomplishment":
+            return {
+                "text": text("What you achieved", "text"),
+                "company": text("Employer, if it belongs to one", "company"),
+            }
+        case "statement":
+            uses = ["letter", "summary"]
+            return {
+                "text": text("Your sentence", "text"),
+                "use": st.selectbox("Used in", uses, uses.index(now.get("use", "letter"))),
             }
         case "contact":
             return {
@@ -219,8 +308,20 @@ def _fields(kind: str, now: dict) -> dict:
 
 
 def _content(kind: str, values: dict) -> FactContent:
-    required = ("title", "company", "name", "institution", "city", "country", "answer", "amount")
+    required = (
+        "title",
+        "company",
+        "name",
+        "institution",
+        "city",
+        "country",
+        "answer",
+        "amount",
+        "text",
+    )
     for key in required:
+        if key == "company" and kind == "accomplishment":
+            continue
         if key in values and not values[key]:
             raise ValueError(f"Fill in: {_LABELS.get(key, readable(key))}")
     if kind == "work_authorization" and not countries_in(values["country"]):
@@ -228,6 +329,16 @@ def _content(kind: str, values: dict) -> FactContent:
     if kind == "answer" and needs_country(values["question"]):
         if not countries_in(", ".join(values["countries"])):
             raise ValueError("Say in which countries this answer is true")
+    if kind == "professional_development" and values.get("completion_year"):
+        try:
+            values["completion_year"] = int(values["completion_year"])
+        except ValueError as error:
+            raise ValueError("Completion year must be a four-digit year") from error
+    if kind == "publication" and values.get("year"):
+        try:
+            values["year"] = int(values["year"])
+        except ValueError as error:
+            raise ValueError("Publication year must be a four-digit year") from error
     return _CONTENT.validate_python({"kind": kind, **values})
 
 
@@ -251,6 +362,35 @@ def _card(ws: CandidateWorkspace, fact: Fact) -> None:
         for key, value in content.items():
             if key != "kind" and value not in (None, [], "", headline(content)):
                 st.caption(plain(f"{_LABELS.get(key, readable(key))}: {_shown(key, value)}"))
+        if fact.kind == "needs_classification":
+            kind_label = st.selectbox(
+                "Change category",
+                list(_CLASSIFY_TO),
+                key=f"change-category-{fact.id}",
+            )
+            if st.button("Use this category", key=f"classify-{fact.id}"):
+                kind = _CLASSIFY_TO[kind_label]
+                text = content["text"]
+                by_kind = {
+                    "skill": {"kind": "skill", "name": text},
+                    "certification": {"kind": "certification", "name": text},
+                    "professional_development": {
+                        "kind": "professional_development",
+                        "course_title": text,
+                    },
+                    "publication": {"kind": "publication", "title": text, "year": None},
+                    "professional_link": {
+                        "kind": "professional_link",
+                        "label": "Professional website",
+                        "url": text,
+                    },
+                }
+                if kind not in by_kind:
+                    st.warning("Education and jobs need a separate correction form.")
+                else:
+                    with saving(ws.session, "Category changed. Jobs have been scored again."):
+                        ws.reclassify_fact(fact.id, _CONTENT.validate_python(by_kind[kind]))
+                        evaluate_jobs(ws)
         if fact.status == "unverified":
             for doubt in doubts(_CONTENT.validate_python(content)):
                 st.warning(doubt)
@@ -279,9 +419,22 @@ def _add(ws: CandidateWorkspace) -> None:
             values = _fields(kind, {})
             if st.form_submit_button("Add. This is true", type="primary"):
                 with saving(ws.session, "Added. Jobs have been scored again."):
-                    ws.confirm_fact(_content(kind, values), "facts-page")
+                    content = _content(kind, values)
+                    if kind == "skill" and "," in (values.get("name") or ""):
+                        names = [p.strip() for p in values["name"].split(",") if p.strip()]
+                        st.info(f"I found {len(names)} skills. Each will be reviewed separately.")
+                        for name in names:
+                            ws.confirm_fact(
+                                _CONTENT.validate_python({"kind": "skill", "name": name}),
+                                "facts-page",
+                            )
+                    else:
+                        ws.confirm_fact(content, "facts-page")
                     evaluate_jobs(ws)
-    st.caption("Address, work rights, salary and saved answers are on the page My answers.")
+    st.caption(
+        "Address, work rights, salary and saved answers are on the page My answers. "
+        "Accomplishments from other documents are on the page Additional information."
+    )
 
 
 def facts_page(ws: CandidateWorkspace) -> None:

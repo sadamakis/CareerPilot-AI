@@ -111,6 +111,8 @@ def describe_fact(fact: Fact) -> str | None:
             return f"{c['level'].capitalize()} degree{subject}, {c['institution']}"
         case "certification" | "industry":
             return f"{fact.kind.capitalize()}: {c['name']}"
+        case "accomplishment":
+            return c["text"] + (f" ({c['company']})" if c["company"] else "")
     return None  # Contact details and salary.
 
 

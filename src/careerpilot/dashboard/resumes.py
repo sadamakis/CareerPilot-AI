@@ -4,13 +4,20 @@ from __future__ import annotations
 
 import streamlit as st
 
-from careerpilot.automation.documents import choose_resume, chosen_resume, uploaded_resumes
 from careerpilot.dashboard.common import plain, saving
 from careerpilot.dashboard.facts import KINDS, describe_values, headline
+from careerpilot.dashboard.tailoring import newest_draft, show_draft, version_list
+from careerpilot.job_documents import make_general_resume
 from careerpilot.resume import UnreadableResume, draft_profile, make_slug, read_resume
 from careerpilot.resume_update import Change, apply, compare
-from careerpilot.schemas import Contact, ProfileFile
-from careerpilot.services import evaluate_jobs
+from careerpilot.schemas import Contact, ProfileFile, Tailoring
+from careerpilot.services import evaluate_jobs, save_settings
+from careerpilot.versions import (
+    approved_version,
+    choose_resume,
+    chosen_resume,
+    uploaded_resumes,
+)
 from careerpilot.workspace import PLACEHOLDER, CandidateWorkspace, list_candidates
 
 _TYPES = ["docx", "pdf", "txt", "md"]
@@ -123,6 +130,95 @@ def _comparison(ws: CandidateWorkspace, upload) -> None:
         evaluate_jobs(ws)
 
 
+LEVELS = {
+    0: "Original: never change my resume",
+    1: "Minimal: small changes to the summary and skills (recommended)",
+    2: "Moderate: also add confirmed skills and make my own changes",
+}
+
+
+def tailoring_settings(ws: CandidateWorkspace) -> None:
+    now = ws.profile.tailoring
+    st.subheader("Application resume strategy")
+    st.write("Choose how CareerPilot selects a resume for future application packages.")
+    strategies = {
+        "original": "Always use my original resume",
+        "decide": "Let CareerPilot decide",
+    }
+    strategy = st.radio(
+        "Application resume strategy",
+        ["original", "decide"],
+        index=0 if ws.profile.resume_strategy == "original" else 1,
+        format_func=strategies.get,
+        key=f"resume-strategy-{ws.candidate.id}",
+    )
+    if strategy == "original":
+        st.info(
+            "Use my primary resume unchanged for every job application. "
+            "CareerPilot will not evaluate or tailor it."
+        )
+    else:
+        st.write(
+            "CareerPilot evaluates each job and recommends the original or a small, confirmed "
+            "tailoring. A tailored resume is never used until you approve it."
+        )
+    with st.form(f"tailoring-{ws.candidate.id}"):
+        if strategy == "decide":
+            level = st.radio(
+                "How much may change?",
+                list(LEVELS),
+                now.level,
+                format_func=LEVELS.get,
+            )
+            st.caption("Extensive rewriting is not available: it would need a language model.")
+            left, right = st.columns(2)
+            change = left.number_input(
+                "At most this share of the words (%)", 0.0, 100.0, now.maximum_change, 1.0, "%g",
+                help=(
+                    "A limit, not a goal. Added, removed and replaced words count, "
+                    "moved words twice."
+                ),
+            )  # fmt: skip
+            pages = right.selectbox(
+                "Longest resume", [None, *range(1, 6)],
+                (
+                    [None, *range(1, 6)].index(now.maximum_pages)
+                    if (now.maximum_pages or 0) < 6
+                    else 0
+                ),
+                format_func=lambda n: "As long as my original" if n is None
+                else f"{n} page{'s' if n > 1 else ''}",
+            )  # fmt: skip
+        else:
+            level, change, pages = now.level, now.maximum_change, now.maximum_pages
+        if st.form_submit_button("Save my resume strategy"):
+            with saving(ws.session, "Saved."):
+                rules = Tailoring(level=level, maximum_change=change, maximum_pages=pages)
+                save_settings(
+                    ws,
+                    ws.profile.model_copy(
+                        update={
+                            "tailoring": rules,
+                            "resume_strategy": strategy,
+                        }
+                    ),
+                )
+
+
+def _general_resume(ws: CandidateWorkspace) -> None:
+    st.write(
+        "Upload your own resume below. Without one, CareerPilot can write a simple one from your "
+        "confirmed facts. It is used after you have read and approved it."
+    )
+    if current := approved_version(ws, None, "resume"):
+        st.success(f"Version {current.version} is used. You approved it.")
+    if draft := newest_draft(ws, None, "resume"):
+        show_draft(ws, draft)
+    if st.button("Write a simple resume from my facts", key=f"general-{ws.candidate.id}"):
+        with saving(ws.session, "Ready. Now look at the finished document."):
+            make_general_resume(ws)
+
+
 def resume_page(ws: CandidateWorkspace) -> None:
     current, others = chosen_resume(ws), uploaded_resumes(ws)
     st.subheader("The resume that goes into your applications")
@@ -134,7 +230,7 @@ def resume_page(ws: CandidateWorkspace) -> None:
         else:
             st.error("This file is missing. Upload it again.")
     else:
-        st.write("CareerPilot writes a simple resume from your confirmed facts.")
+        _general_resume(ws)
     options = {d.id: d for d in others}
     if options:
         with st.form(f"choose-{ws.candidate.id}"):
@@ -150,6 +246,9 @@ def resume_page(ws: CandidateWorkspace) -> None:
                 with saving(ws.session, "Your next applications will use it."):
                     choose_resume(ws, options.get(choice))
 
+    tailoring_settings(ws)
+    version_list(ws)
+
     st.subheader("Upload a new resume")
     upload = st.file_uploader(
         "Word or PDF file",
@@ -159,15 +258,26 @@ def resume_page(ws: CandidateWorkspace) -> None:
     )
     if not upload:
         return
-    st.write("These are two separate decisions. You can do one of them, or both.")
+    action = st.radio(
+        "What should happen with this replacement?",
+        ["Replace résumé only", "Re-extract and review", "Start a fresh extraction review"],
+        index=0,
+        key=f"replacement-{ws.candidate.id}-{upload.file_id}",
+    )
     left, right = st.columns(2)
     if left.button("Send this file from now on", key=f"use-{ws.candidate.id}"):
         with saving(
             ws.session, "Your next applications will use this file. Your facts are unchanged."
         ):
             choose_resume(ws, ws.add_document("resume", upload.name, upload.getvalue()))
+            if action == "Start a fresh extraction review":
+                ws.start_fresh_extraction(upload.name)
+            elif action == "Re-extract and review":
+                st.session_state[f"comparing-{ws.candidate.id}"] = upload.file_id
     comparing = f"comparing-{ws.candidate.id}"
-    if right.button("Compare it with my facts", key=f"compare-button-{ws.candidate.id}"):
+    if action == "Re-extract and review" and right.button(
+        "Compare it with my facts", key=f"compare-button-{ws.candidate.id}"
+    ):
         st.session_state[comparing] = upload.file_id
     if st.session_state.get(comparing) == upload.file_id:
         _comparison(ws, upload)

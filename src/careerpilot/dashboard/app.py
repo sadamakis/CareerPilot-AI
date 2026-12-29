@@ -12,12 +12,14 @@ from careerpilot.answers import load_categories, needs_country
 from careerpilot.approvals import approval_problem, approved_until
 from careerpilot.attempts import attempts
 from careerpilot.dashboard.add_jobs import add_page
+from careerpilot.dashboard.additional import additional_page
 from careerpilot.dashboard.common import open_page, plain, readable, saving, status_name
 from careerpilot.dashboard.data import data_page, restore_section
 from careerpilot.dashboard.facts import facts_page
 from careerpilot.dashboard.preferences import preferences_page
 from careerpilot.dashboard.resumes import new_candidate_page, resume_page
 from careerpilot.dashboard.start import start_page
+from careerpilot.dashboard.tailoring import letter_section, resume_section
 from careerpilot.db import Application, AuditEvent, Candidate, Document, Job, open_database
 from careerpilot.followup import (
     KINDS,
@@ -103,6 +105,10 @@ from careerpilot.workflow import (
 from careerpilot.workflow import approve as approve_application
 from careerpilot.workspace import CandidateWorkspace, list_candidates, stored_name
 
+# Later, the documents have been sent.
+DOCUMENTS_MATTER = (
+    "shortlisted", "exception", "authorized", "failed", "needs_verification", "handed_over",
+)  # fmt: skip
 NEEDS_ATTENTION = ["exception", "failed", "submission_unknown", "needs_verification"]
 HANDOFF_LABELS = {
     "submitted": "I submitted it",
@@ -179,6 +185,19 @@ def profile_editor(session, settings, ws: CandidateWorkspace | None) -> None:
 
 
 def show_evaluation(result: EvaluationResult) -> None:
+    if result.professional_score is not None:
+        fit, eligibility = st.columns(2)
+        fit.metric("Professional-fit score", f"{result.professional_score:g}")
+        eligibility.metric(
+            "Application eligibility",
+            "Restricted" if result.eligibility_restrictions else "No restriction found",
+        )
+    if result.eligibility_restrictions:
+        st.subheader("Application restrictions")
+        for restriction in result.eligibility_restrictions:
+            st.warning(plain(restriction))
+    if result.score_adjustments:
+        st.caption("Applied adjustments: " + " ".join(result.score_adjustments))
     for blocker in result.blockers:
         st.error(plain(blocker))
     left, right = st.columns(2)
@@ -203,6 +222,9 @@ def show_evaluation(result: EvaluationResult) -> None:
                 {
                     "Dimension": readable(d.name),
                     "Weight": d.weight,
+                    "Effective": f"{d.effective_percent:g}%"
+                    if d.effective_percent is not None
+                    else None,
                     "Score": None if d.score is None else round(d.score * 100),
                     "Reason": d.reason,
                 }
@@ -240,7 +262,11 @@ def show_job(ws: CandidateWorkspace, job: Job) -> None:
         a.metric("Score", f"{job.evaluation.score:g}")
         b.metric("Confidence", f"{job.evaluation.confidence:.0%}")
         c.metric("Recommendation", readable(job.evaluation.recommendation))
+        st.caption(f"Assessed {job.evaluation.created_at.astimezone():%Y-%m-%d %H:%M:%S}")
         show_evaluation(EvaluationResult.model_validate(job.evaluation.result))
+        if st.button("Recalculate match", key=f"recalculate-{ws.candidate.id}-{job.id}"):
+            with saving(ws.session, "Match recalculated."):
+                evaluate_jobs(ws, [job])
 
     with st.expander("Description", expanded=not job.description_complete):
         if job.description_complete:
@@ -351,7 +377,7 @@ def show_kit(ws: CandidateWorkspace, application: Application) -> None:
     for title, texts in (
         ("Only you can answer these", kit.missing),
         ("Read and decide yourself on the form", kit.declarations),
-        ("Before you apply", [*kit.duplicates, *kit.limits]),
+        ("Before you apply", [*kit.duplicates, *kit.limits, *kit.waiting]),
     ):
         if texts:
             st.markdown(f"**{title}**\n" + "\n".join(f"- {plain(t)}" for t in texts))
@@ -564,6 +590,9 @@ def applications_page(ws: CandidateWorkspace) -> None:
 
     if supervised:
         approval_section(ws, application)
+    if application.state in DOCUMENTS_MATTER:
+        resume_section(ws, ws.get(Job, application.job_id))
+        letter_section(ws, ws.get(Job, application.job_id))
     if "handed_over" in (application.state, *next_states(application)):
         show_kit(ws, application)
 
@@ -1082,6 +1111,7 @@ def main() -> None:
         pages = {
             "Start": lambda: start_page(ws),
             "My resume": lambda: resume_page(ws),
+            "Additional information": lambda: additional_page(ws),
             "My facts": lambda: facts_page(ws),
             "My answers": lambda: answers_page(ws),
             "My job search": lambda: preferences_page(ws),

@@ -9,7 +9,7 @@ from conftest import start_validated as start_attempt
 
 from careerpilot.ai import WORK_RIGHTS
 from careerpilot.attempts import begin_submission, finish_attempt
-from careerpilot.automation.demo import demo_profile
+from careerpilot.automation.demo import demo_profile, give_resume
 from careerpilot.automation.runner import TEST_SITE, prepare, run
 from careerpilot.automation.testsite import LocalSite, import_test_job
 from careerpilot.db import ReadinessSnapshot
@@ -45,6 +45,7 @@ RAW = json.loads((Path(__file__).parent / "fixtures" / "greenhouse_form.json").r
 @pytest.fixture
 def me(session, settings):
     ws = CandidateWorkspace.import_profile(session, demo_profile(), settings, confirm_facts=True)
+    give_resume(ws)
     session.commit()
     return ws
 

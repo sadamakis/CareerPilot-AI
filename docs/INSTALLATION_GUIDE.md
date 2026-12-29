@@ -31,6 +31,7 @@ CareerPilot is a program on your computer that helps you with a job search. It:
 | An internet connection, for the installation only | CareerPilot downloads the building blocks it needs |
 | About 1 GB of free space | |
 | A web browser, such as Edge or Chrome | |
+| Microsoft Word, if you have it | Useful for adapting your resume and for cover letters. Without it you make the PDFs yourself |
 
 > **Use your own computer if you can.** An employer may be able to see files on a work computer.
 

@@ -204,6 +204,36 @@ class ApplicationPackage(CandidateOwned, Base):
     authorized_at: Mapped[datetime | None] = mapped_column(active_history=True)
 
 
+class JobDocument(CandidateOwned, Base):
+    """One version of a document made for one job. Without a job: a resume for all of them."""
+
+    __tablename__ = "job_documents"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["candidate_id", "job_id"], ["jobs.candidate_id", "jobs.id"], ondelete="CASCADE"
+        ),
+        UniqueConstraint("candidate_id", "job_id", "kind", "version"),
+    )
+
+    job_id: Mapped[int | None]
+    kind: Mapped[str] = mapped_column(String(20))  # resume or cover_letter
+    version: Mapped[int]
+    document_id: Mapped[int]
+    sha256: Mapped[str] = mapped_column(String(64))
+    # The candidate's original, for a tailored resume.
+    base_document_id: Mapped[int | None]
+    base_sha256: Mapped[str | None] = mapped_column(String(64))
+    # What was changed or written, the facts it relies on and the fingerprint of the posting.
+    details: Mapped[dict]
+    # The PDFs, and what the comparison found. Known before the approval, fixed with it.
+    rendering_id: Mapped[int | None]
+    base_rendering_id: Mapped[int | None]
+    result: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    approved_at: Mapped[datetime | None] = mapped_column(active_history=True)
+    ended_at: Mapped[datetime | None] = mapped_column(active_history=True)
+
+
 class ApplicationAttempt(CandidateOwned, Base):
     """One browser session working on an application."""
 
@@ -378,6 +408,17 @@ def _package_is_frozen(mapper, connection, target):
     for name, previous in _changed(target).items():
         if name not in approval or previous is not None:
             raise RuntimeError("Application packages cannot be changed; prepare a new version")
+
+
+@event.listens_for(JobDocument, "before_update")
+def _version_is_frozen(mapper, connection, target):
+    changes = _changed(target)
+    once = {name for name in ("approved_at", "ended_at") if name in changes}
+    allowed = set(once)
+    if target.approved_at is None or "approved_at" in changes:
+        allowed |= {"rendering_id", "base_rendering_id", "result"}
+    if set(changes) - allowed or any(changes[name] is not None for name in once):
+        raise RuntimeError("A version cannot be changed; make a new one")
 
 
 @event.listens_for(Submission, "before_update")

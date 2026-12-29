@@ -16,7 +16,7 @@ from careerpilot.attempts import (
     begin_submission,
     finish_attempt,
 )
-from careerpilot.automation.demo import demo_profile
+from careerpilot.automation.demo import demo_profile, give_resume
 from careerpilot.automation.runner import run
 from careerpilot.automation.testsite import LocalSite, import_test_job
 from careerpilot.cli import main
@@ -249,6 +249,7 @@ def test_an_approval_belongs_to_one_candidate_and_one_application(
 @pytest.fixture
 def me(session, settings):
     ws = CandidateWorkspace.import_profile(session, demo_profile(), settings, confirm_facts=True)
+    give_resume(ws)
     profile = ws.profile.model_dump(mode="json")
     profile["authorization"]["mode"] = "supervised"
     ws.candidate.profile = profile

@@ -604,6 +604,11 @@ def evaluate(
         for name, s in scored.items()
         if s is not None and rules.weights.get(name)
     ]
+    applicable_weight = sum(d.weight for d in dimensions) or 1
+    dimensions = [
+        d.model_copy(update={"effective_percent": round(100 * d.weight / applicable_weight, 2)})
+        for d in dimensions
+    ]
 
     total = sum(d.weight for d in dimensions) or 1
     score = 100 * sum(
@@ -618,6 +623,9 @@ def evaluate(
     confidence = known / total
     if not posting.description_complete:
         confidence *= rules.incomplete_description_factor
+
+    professional_score = round(score, 1)
+    adjustments: list[str] = []
 
     blockers = [
         f"{name.replace('_', ' ').capitalize()}: {s[1]}"
@@ -641,8 +649,15 @@ def evaluate(
     ]
     if missing_mandatory:
         score = min(score, rules.caps.mandatory_missing)
+        adjustments.append(
+            "Mandatory requirements missing: "
+            f"capped application score at {rules.caps.mandatory_missing:g}"
+        )
     if blockers:
         score = min(score, rules.caps.blocked)
+        adjustments.append(
+            f"Application restriction: capped application score at {rules.caps.blocked:g}"
+        )
 
     bands = rules.recommendation
     if blockers:
@@ -659,6 +674,9 @@ def evaluate(
     label = lambda d: f"{d.name.replace('_', ' ').capitalize()}: {d.reason}"  # noqa: E731
     return EvaluationResult(
         score=round(score, 1),
+        professional_score=professional_score,
+        eligibility_restrictions=blockers,
+        score_adjustments=adjustments,
         confidence=round(confidence, 2),
         recommendation=recommendation,
         role_type=role,

@@ -19,7 +19,7 @@ from careerpilot.ai import (
 )
 from careerpilot.ai_providers import AIUnavailable, Manual, Ollama, OpenAICompatible, make_provider
 from careerpilot.answers import JobContext, find_answer
-from careerpilot.automation.demo import demo_profile
+from careerpilot.automation.demo import demo_profile, give_resume
 from careerpilot.automation.runner import run
 from careerpilot.automation.testsite import LocalSite, import_test_job
 from careerpilot.db import AISuggestion
@@ -62,6 +62,7 @@ def cites(text, **more):
 @pytest.fixture
 def me(session, settings):
     ws = CandidateWorkspace.import_profile(session, demo_profile(), settings, confirm_facts=True)
+    give_resume(ws)
     session.commit()
     return ws
 

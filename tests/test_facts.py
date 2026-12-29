@@ -30,6 +30,10 @@ ONE_OF_EACH = [
     {"kind": "skill", "name": "Welding", "years": 3},
     {"kind": "education", "level": "master", "institution": "Example University"},
     {"kind": "certification", "name": "CPA"},
+    {"kind": "professional_development", "course_title": "Example Course"},
+    {"kind": "publication", "title": "Example Publication"},
+    {"kind": "professional_link", "label": "GitHub", "url": "https://github.com/example"},
+    {"kind": "needs_classification", "text": "Example ambiguous entry"},
     {"kind": "industry", "name": "retail"},
     {"kind": "residence", "city": "Tampa", "country": "United States"},
     {
@@ -42,6 +46,8 @@ ONE_OF_EACH = [
     {"kind": "availability", "notice_period": "2 weeks"},
     {"kind": "salary_expectation", "amount": 100000},
     {"kind": "answer", "question": "Why us?", "answer": "Because."},
+    {"kind": "accomplishment", "text": "Cut costs by $4M.", "company": "Example Co"},
+    {"kind": "statement", "text": "I build lasting teams.", "use": "summary"},
 ]
 
 

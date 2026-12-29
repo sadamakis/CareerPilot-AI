@@ -17,18 +17,21 @@ from html import escape
 from pathlib import Path
 
 from careerpilot.answers import JobContext, is_declaration, is_sensitive
-from careerpilot.automation.documents import current_filename, current_hash, get_document
-from careerpilot.automation.forms import Plan, accepts, document_bytes, plan_answers
+from careerpilot.automation.documents import get_document
+from careerpilot.automation.forms import Plan, document_bytes, plan_answers
 from careerpilot.db import Application, ApplicationPackage, Fact, Job, ReadinessRecord
 from careerpilot.history import employer_limits, find_duplicates
 from careerpilot.packages import (
+    NOT_APPROVED,
     PackageContent,
     PackageDocument,
+    accepts,
     content_of,
     latest_package,
     package_problems,
 )
 from careerpilot.policy import FormField, FormReport
+from careerpilot.versions import NAMES
 from careerpilot.workflow import prepare_package
 from careerpilot.workspace import CandidateWorkspace
 
@@ -71,6 +74,8 @@ class Kit:
     limits: list[str]
     # Reasons to prepare it again before using it.
     outdated: list[str]
+    # Documents that are not in the kit, because the candidate has not approved any.
+    waiting: list[str]
 
     @property
     def link(self) -> str | None:
@@ -112,8 +117,10 @@ def _plan(ws: CandidateWorkspace, job: Job, form: FormReport | None, facts: list
         plan = plan_answers(form, facts, context)
         by_name = {f.name: f for f in plan.form.fields}
         for name, kind in plan.uploads.items():
-            item = by_name[name]
-            if item.required and not accepts(item, current_filename(ws, kind)):
+            item, document = by_name[name], get_document(ws, kind, job)
+            if item.required and document is None:
+                plan.form.unanswered_questions.append(f"{item.label} {NOT_APPROVED}")
+            elif item.required and not accepts(item, document.filename):
                 plan.form.unanswered_questions.append(f"{item.label} (accepts {item.accept})")
         return plan
     common = [FormField(name=str(n), label=text, kind="text") for n, text in enumerate(_COMMON)]
@@ -140,9 +147,17 @@ def _needs_renewal(ws: CandidateWorkspace, job: Job, package: ApplicationPackage
             problems.append("The questions, or which of them can be answered, have changed")
         elif plan.answers != content.answers:
             problems.append("Some answers have changed")
-    if any(current_hash(ws, d.kind, job, facts) != d.sha256 for d in content.documents):
-        problems.append("There is a newer version of a document")
+    have = {d.kind for d in content.documents}
+    known = content.provenance != "inspected"  # Otherwise the real form decides what is needed.
+    if known and any(k not in have and get_document(ws, k, job) for k in _useful(form, plan)):
+        problems.append("You have approved another document")
     return problems
+
+
+def _useful(form: FormReport | None, plan: Plan) -> list[str]:
+    """A resume is always useful; a letter if it is asked for or that is not known."""
+    letter = form is None or "cover_letter" in plan.uploads.values()
+    return ["resume", *(["cover_letter"] if letter else [])]
 
 
 def prepare_kit(ws: CandidateWorkspace, application_id: int) -> ApplicationPackage:
@@ -157,12 +172,11 @@ def prepare_kit(ws: CandidateWorkspace, application_id: int) -> ApplicationPacka
     form = known_form(ws, job, application.id)
     plan = _plan(ws, job, form, facts)
     fields = {kind: name for name, kind in plan.uploads.items()}
-    # A resume is always useful; a letter if it is asked for or that is not known.
-    kinds = ["resume", *(["cover_letter"] if form is None or "cover_letter" in fields else [])]
+    documents = [get_document(ws, k, job, fields.get(k)) for k in _useful(form, plan)]
     return prepare_package(
         ws,
         application.id,
-        documents=[get_document(ws, k, job, facts, fields.get(k)) for k in kinds],
+        documents=[d for d in documents if d],
         answers=plan.answers,
         declarations=plan.declarations if form else [],
         form=plan.form if form else None,
@@ -227,6 +241,11 @@ def read_kit(ws: CandidateWorkspace, application_id: int) -> Kit | None:
         duplicates=find_duplicates(ws, job, application).reasons(),
         limits=employer_limits(ws, job, application),
         outdated=_needs_renewal(ws, job, package),
+        waiting=[
+            f"No {NAMES[k]} is included, because you have not approved one for this job"
+            for k in _useful(content.form, _plan(ws, job, content.form, ws.facts("verified")))
+            if k not in {d.kind for d in content.documents}
+        ],
     )
 
 
@@ -254,16 +273,15 @@ def export_warnings(
     answered = [q for q in kit.questions if q.sensitive and q.answer is not None]
     out = [q.question for q in answered if _left_out(q, *options)]
     included = [q.question for q in answered if not _left_out(q, *options)]
+    content = ["your contact details", "your answers", *(d.filename for d in kit.documents)]
     warnings = [
-        "The file is not encrypted. It contains your contact details, your answers and "
-        + ", ".join(d.filename for d in kit.documents)
-        + "."
+        f"The file is not encrypted. It contains {', '.join(content[:-1])} and {content[-1]}."
     ]
     if included:
         warnings.append(f"It includes sensitive answers: {'; '.join(included)}")
     if out:
         warnings.append(f"These sensitive answers are left out: {'; '.join(out)}")
-    return [*warnings, *kit.duplicates, *kit.limits]
+    return [*warnings, *kit.duplicates, *kit.limits, *kit.waiting]
 
 
 _PAGE_NAME = "Application.html"
@@ -306,7 +324,7 @@ def _page(kit: Kit, options: tuple[bool, bool]) -> str:
         f"{escape(QUESTION_SOURCES[kit.source])}</p>",
     ]
     for title, texts in (
-        ("Before you apply", [*kit.duplicates, *kit.limits]),
+        ("Before you apply", [*kit.duplicates, *kit.limits, *kit.waiting]),
         ("Missing: only you can answer these", kit.missing),
     ):
         if texts:

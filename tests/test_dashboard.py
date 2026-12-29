@@ -50,6 +50,7 @@ def app(ws, settings, make_job, monkeypatch):
         "Readiness",
         "My answers",
         "My facts",
+        "Additional information",
         "Profile text",
         "My data",
         "Activity",

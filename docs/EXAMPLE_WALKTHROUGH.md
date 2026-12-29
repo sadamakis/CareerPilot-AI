@@ -17,6 +17,7 @@ years of experience, and with them the scores, can change a little over time.
 1. Start CareerPilot. The page **New candidate** opens. If it does not, choose **New candidate** in the **Candidate** list.
 2. Click **Upload** and choose `morgan-demo-resume.docx`. CareerPilot finds 3 jobs, 1 degree and 6 skills.
 3. Click **Create my profile**. The page **Start** opens and says: **Check your facts**.
+4. Morgan leaves **Always use my original resume** selected on **My resume**, so CareerPilot does not tailor automatically.
 
 ## 2. Check the facts
 
@@ -24,7 +25,7 @@ years of experience, and with them the scores, can change a little over time.
 2. At **Analytics Manager**, click **Correct**. Under **How many people did you lead?** enter `4`, and click **Save. This is
    true**.
 3. Correct the other two jobs in the same way, with `0`.
-4. Tick **I have read everything below** and click **Confirm all 11**.
+4. Tick **I have read everything below** and click **Confirm all 8**.
 
 *You see:* **To check (0)** and **Confirmed (11)**. The three old versions are under **Not used**.
 
@@ -135,15 +136,33 @@ The page **Jobs** lists all three, the best first.
 For the second job, **Gaps** says `Snowflake is not in the confirmed profile` and `No confirmed PMP certification`. Morgan
 should check whether the certificate is really required before applying.
 
-## 7. Prepare the application
+## 7. Resume and cover letter
 
 1. On the page **Jobs**, tick the box at the left of **Analytics Manager**. Click **Shortlist**, then **Prepare the
    application**.
-2. Click **Prepare a kit**.
-3. Open **Answers**. Three are marked as sensitive: work rights, sponsorship and salary.
-4. Open **Save the kit as a file**. Read both warnings, tick **I have read this** and click **Save to my data folder**.
+2. Under **Résumé recommendation**, Morgan sees **Use original resume** because the skills the employer wants are already in
+   the front. CareerPilot does not need to make or approve a tailored copy.
+3. Under **Cover letter for this job**, open **Write a cover letter**. Two of Morgan's results are chosen, word for word.
+   Click **Make this letter**.
+4. Click **Show the finished document** and wait about 20 seconds. (Without Word, see
+   [If Word is not installed](DAILY_USER_GUIDE.md#if-word-is-not-installed).)
+5. Click **Read the PDF**. Then tick **I have read this cover letter** ... and click **Approve this cover letter**.
 
-## 8. Read the documents
+*You see:* **Version 1 is used for this job.**
+
+**To see a change to the resume (optional):** on **My resume**, switch to **Let CareerPilot decide**, keep Level 1 and the
+10% and 2-page limits, then shortlist **Data Manager**. Open **Review suggested changes** under **Résumé recommendation**.
+The posting asks for data analysis, so CareerPilot suggests to put it first in the list of skills: 4 of 100 words.
+
+![A suggestion for the second job](images/tailoring-suggestion.png)
+
+## 8. Prepare the application
+
+1. For **Analytics Manager**, click **Prepare a kit**.
+2. Open **Answers**. Three are marked as sensitive: work rights, sponsorship and salary.
+3. Open **Save the kit as a file**. Read both warnings, tick **I have read this** and click **Save to my data folder**.
+
+## 9. Read the documents
 
 1. Copy the line that starts with `C:\`, paste it into the address bar of File Explorer and press **Enter**.
 2. You see three files: `Application`, `morgan-demo-resume` and `Morgan-Demo-Cover-Letter`.
@@ -151,11 +170,11 @@ should check whether the certificate is really required before applying.
 
    > I am currently Analytics Manager at Example Insurance Group.
    >
-   > My experience includes the following skills mentioned in your posting: SQL, Python, Tableau.
+   > Built Tableau dashboards used by 60 managers every week (Example Insurance Group).
 
-It is short and correct. Morgan would add a personal sentence before sending it.
+It is short and correct. A personal sentence, added on the page before approving it, would make it better.
 
-## 9. Record the application
+## 10. Record the application
 
 This employer does not exist, so **pretend** that Morgan applied. Do not click **Open the application page**.
 
@@ -165,14 +184,14 @@ This employer does not exist, so **pretend** that Morgan applied. Do not click *
 
 *You see:* **Status: Submitted**. The page **Start** now shows what needs Morgan today instead of the first steps.
 
-## 10. Look at the history
+## 11. Look at the history
 
 Click **History**. The application is listed with the employer, the date and `Confirmation EX-1042`. If Morgan enters the
 same job again, CareerPilot warns.
 
 ![The history with one application](images/history.png)
 
-## 11. An answer arrives (optional)
+## 12. An answer arrives (optional)
 
 1. Open **Notepad**, paste this text, and save it as `reply.eml`. As the file type, choose **All files**.
 
@@ -187,7 +206,7 @@ same job again, CareerPilot warns.
 2. Click **Messages**, then **Upload**, choose `reply.eml` and click **Add**.
 3. CareerPilot suggests **Invitation to an interview or call** and the status **Interviewing**. Click **Accept**.
 
-## 12. Make a backup (optional)
+## 13. Make a backup (optional)
 
 Morgan is fictional, so a backup is allowed.
 
@@ -195,7 +214,7 @@ Morgan is fictional, so a backup is allowed.
 2. Click **Make a backup now**. CareerPilot says **Saved and checked** and shows where the file is.
 3. Click **Save a copy**. Your browser saves the file, usually in **Downloads**.
 
-## 13. Clean up
+## 14. Clean up
 
 Open **My data**, then **Delete this candidate**. Type `morgan-demo` and click **Delete permanently**. Morgan's data is
 erased, and the page **New candidate** opens. If there are other people, **Choose a candidate** opens instead.

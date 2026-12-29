@@ -1,27 +1,27 @@
 """Application kits: complete, honest about what is missing, and careful with sensitive answers."""
 
-import io
 import json
 import shutil
 import zipfile
 from pathlib import Path
 
 import pytest
-from docx import Document as open_docx
+from pdfs import approve_general_resume, approve_letter
 
 from careerpilot.answers import is_sensitive
-from careerpilot.automation.demo import demo_profile
-from careerpilot.automation.documents import build_resume
+from careerpilot.automation.demo import demo_profile, give_resume
 from careerpilot.cli import main
 from careerpilot.db import AuditEvent, ReadinessRecord, utcnow
 from careerpilot.history import record_external, submissions
 from careerpilot.kit import ExportNotConfirmed, export_kit, prepare_kit, read_kit
-from careerpilot.packages import content_of, latest_package
+from careerpilot.packages import content_of, latest_package, package_problems
 from careerpilot.policy import FormField, FormReport
-from careerpilot.schemas import ApplicationAnswer
+from careerpilot.readiness import refresh
+from careerpilot.schemas import ApplicationAnswer, Skill
 from careerpilot.services import evaluate_jobs
 from careerpilot.settings import Settings
 from careerpilot.sources.feeds import greenhouse_form
+from careerpilot.versions import choose_resume
 from careerpilot.workflow import CANDIDATE, move, prepare_package, request_authorization, shortlist
 from careerpilot.workspace import CandidateWorkspace
 
@@ -32,7 +32,11 @@ GENDER = {"name": "g", "label": "Gender", "kind": "text"}
 @pytest.fixture
 def me(session, settings):
     ws = CandidateWorkspace.import_profile(session, demo_profile(), settings, confirm_facts=True)
+    give_resume(ws)
     ws.confirm_fact(ApplicationAnswer(question="Gender", answer="Prefer not to say"))
+    profile = ws.profile.model_dump(mode="json")
+    profile["resume_strategy"] = "decide"
+    ws.candidate.profile = profile
     session.commit()
     return ws
 
@@ -97,7 +101,11 @@ def test_every_published_question_is_answered_or_listed_as_missing(me, applicati
         "Do not use ChatGPT or AI-generated content in your answers. Do you agree?",
     }
     assert not set(kit.declarations) & set(answers)
-    assert {d.kind for d in kit.documents} == {"resume", "cover_letter"}
+    # No letter was approved, so none is included, and the candidate is told.
+    assert {d.kind for d in kit.documents} == {"resume"}
+    assert kit.waiting == [
+        "No cover letter is included, because you have not approved one for this job"
+    ]
     assert kit.source == "published"
     # In the order of the form.
     labels = [f.label for f in content_of(kit.package).form.fields if f.label in answers]
@@ -123,18 +131,53 @@ def test_unknown_questions_are_not_hidden(me, application):
     assert answers["Notice period"] == "Two weeks"
 
 
-def test_generated_resume_starts_with_the_skills_the_job_asks_for(me, application):
-    application.job.description = "You know Tableau well."
-    content, used = build_resume(me.facts("verified"), application.job)
-    general, used_before = build_resume(me.facts("verified"))
+def test_an_approved_letter_renews_the_kit(me, application):
+    assert kit_of(me, application).outdated == []
+    approve_letter(me, application.job)
+    assert read_kit(me, application.id).outdated == ["You have approved another document"]
+    kit = kit_of(me, application)
+    assert {d.kind for d in kit.documents} == {"resume", "cover_letter"} and kit.waiting == []
+    application.job.description += " New duties."
+    outdated = read_kit(me, application.id).outdated
+    assert "Your cover letter for this application needs your approval" in outdated
+    assert {d.kind for d in kit_of(me, application).documents} == {"resume"}
 
-    def skills(data):
-        lines = [p.text for p in open_docx(io.BytesIO(data)).paragraphs]
-        return lines[lines.index("Skills") + 1]
 
-    assert skills(content).startswith("Tableau")
-    assert set(skills(content).split(", ")) == set(skills(general).split(", "))
-    assert set(used) == set(used_before)
+def test_a_resume_written_by_careerpilot_needs_approval_too(me, application):
+    choose_resume(me, None)
+    me.confirm_fact(Skill(name="Mentoring"))
+    kit = kit_of(me, application)
+    assert kit.documents == [] and "No resume is included" in kit.waiting[0]
+    row = approve_general_resume(me)
+    kit = kit_of(me, application)
+    assert [d.sha256 for d in kit.documents] == [row.sha256] and kit.documents[0].fact_ids
+
+
+def test_a_field_for_other_files_does_not_block_the_application(me, application):
+    """An optional letter as PDF only: CareerPilot's letter is a Word file, so it stays out."""
+    approve_letter(me, application.job)
+    letter = {"name": "c", "label": "Cover letter", "kind": "file", "accept": ".pdf"}
+    package = prepare_package(
+        me, application.id, documents=[], answers=[], form=form(letter), inspected=True
+    )
+    assert package_problems(me, package, application.job) == []
+    package = prepare_package(
+        me, application.id, documents=[], answers=[], form=form(letter | {"accept": ".docx"}),
+        inspected=True,
+    )  # fmt: skip
+    assert package_problems(me, package, application.job) == [
+        "The cover letter you approved is not included yet"
+    ]
+
+
+def test_a_required_document_is_missing_until_it_is_approved(me, application):
+    letter = {"name": "c", "label": "Cover letter", "kind": "file", "required": True}
+    publish(me, application, form(letter))
+    assert kit_of(me, application).missing == ["Cover letter (needs your approval)"]
+    assert not refresh(me)[application.job_id].assisted_ready
+    approve_letter(me, application.job)
+    assert kit_of(me, application).missing == []
+    assert refresh(me)[application.job_id].assisted_ready
 
 
 # --- What a kit does not do ---
@@ -327,6 +370,7 @@ def test_an_unusual_sensitive_answer_is_named_and_left_out(me, application):
 
 def test_documents_with_the_same_name_do_not_overwrite_each_other(me, application):
     me.add_document("resume", "Morgan-Demo-Cover-Letter.docx", b"the resume")
+    approve_letter(me, application.job)
     prepare_kit(me, application.id)
     names, page = export(me, application)
     assert len(names) == len({n.lower() for n in names}) == 3

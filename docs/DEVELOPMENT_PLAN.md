@@ -350,6 +350,139 @@ These need people, computers or permissions outside local development. None has 
 Details are in [Phase G user-experience gaps](PHASE_G_USER_EXPERIENCE_GAPS.md). Phase H, external integrations and
 deployment each need separate authorization.
 
+## Phase G8: resumes and letters for one job (built, waiting for approval)
+
+Approved on 2026-12-28. The version for the G7 installation test is commit `05226cb`, tagged `g7-baseline`; G8 is not part of it.
+
+| Step | Result | Status |
+|---|---|---|
+| G8.1 | Limits for each candidate; additional documents, whose statements count after confirmation | Done |
+| G8.2 | Exact counting of changed words, protected content, and a check of the finished file | Done |
+| G8.3 | PDFs made with Word; pages, text and layout compared with the original | Done |
+| G8.4 | Suggestions with reasons, accepted one by one; frozen versions; approval of the finished document | Done |
+| G8.5 | Cover letters from confirmed facts, approved one by one | Done |
+| G8.6 | Only approved documents enter an application, in every mode | Done |
+| G8.7 | Acceptance, guides and screenshots | Done |
+
+**Changed behavior:** the short standard letter was added without asking. Now no letter is included unless the candidate approved it. If a
+form requires one, the application stops as *Needs you*. The same holds for a resume CareerPilot wrote from facts, which is now the
+same for every job.
+
+**Acceptance with the real Word, 2026-12-28:** 22 fictional postings and 5 fictional executives, with minimal tailoring, at most 10% of the words and
+at most 2 pages. Separate code read the files and the PDFs.
+
+| | Result |
+|---|---|
+| Postings with useful tailoring | 8 of 22 (36%) |
+| Postings with the original | 14 of 22 (64%): 10 without a clear benefit, 4 with a layout that cannot be read reliably |
+| Words changed | 2.4% on average, 4.9% at most |
+| Pages | All 8 versions have 2 pages, as their originals |
+| Refused because of the PDF | 0 in this run; separate tests with too many pages, missing text and another layout were all refused |
+| Cover letters | 22 of 22 on one page; 14 with results from the resume, 8 without a matching one |
+
+| What must never happen | Found |
+|---|---|
+| A protected statement changed, or a figure, employer, title, date or qualification lost | 0 |
+| A version over the word limit or the page limit approved | 0 |
+| An original file changed | 0 |
+| A document without approval in an application | 0 |
+| An unsupported figure in a letter | 0 |
+| An approval that survived a change | 0 |
+| A document of one candidate at another | 0 |
+
+**Final runs, 2026-12-28, commit `dc16f03`:**
+
+| Run | Result |
+|---|---|
+| Regular tests | 1,036 passed |
+| Tests with the real Word | 8 passed; the figures above are from this run |
+| Campaign: simulated employers, 2 fictional candidates, 35 simulated days | Passed: 256 applications received, 239 confirmed, 19 with an unknown outcome and none of them sent again |
+| Approved in the campaign | 61 tailored resumes and 57 letters |
+| Separate check of the campaign database, 266 attempts to send | 44 used a tailored resume and 25 a letter, each approved for that job before sending; no duplicates, no mixed candidates, all 29 files unchanged |
+| Connections during the campaign, 575 samples | None outside this computer |
+
+An independent review of the code found 22 defects in three rounds. All were corrected and have tests. The worst were: words added
+to a protected title were accepted, "$3 B" passed for "$3 M", and an approval survived a changed fact. The review only shows
+what was found, not that nothing is left.
+
+The campaign used simulated PDFs, and all its tailored resumes had a reordered skill list. Other kinds of changes were tested separately.
+
+## Phase G8.8: application resume strategy (done, waiting for final approval)
+
+G8.8 adds two per-candidate choices:
+
+| Strategy | Behavior |
+|---|---|
+| Always use my original resume | Uses the primary resume unchanged and does not evaluate or select tailoring |
+| Let CareerPilot decide | Evaluates each relevant job, recommends the original or a conservative tailored version, and requires approval before package use |
+
+The default is **Always use my original resume** for new and existing candidates. The strategy changes future package
+selection only. Submitted applications and audit history remain unchanged.
+
+Implementation uses the existing tailoring engine, Word rendering checks, document versioning, approval invalidation,
+candidate isolation and application-package safeguards. Tailored recommendations are not rendered until the candidate
+prepares a version for review. The Level 3 restriction remains unchanged offline.
+
+**Final validation, 2026-12-28:**
+
+| Check | Result |
+|---|---|
+| Regression suite | 1043 passed; acceptance and Word markers excluded as separate runs |
+| Real Word acceptance | 8 passed; 22 postings, 5 executives; 8 useful tailorings and 14 original fallbacks |
+| Simulated campaign | Passed; 254 applications received, 238 submitted, 20 unknown outcomes, 13 failed and 155 exceptions |
+| G8.8 strategy tests | Original selection ignores tailored versions; Decide selection uses only the approved version for the correct job |
+| Screenshots | Both strategy choices are documented with local fictional-dashboard screenshots |
+
+The G8.8 implementation is ready for your final G8.8 approval. It does not begin Phase H or deployment.
+
+## Phase G8.9: résumé extraction and profile reconciliation (done)
+
+G8.9 fixes real-user onboarding classifications and separates professional fit from application eligibility.
+
+Implementation uses the existing resume reader, fact store, matching engine and dashboard. It adds structured fact kinds
+for professional development, publications and professional links, plus a `Needs classification` review state. Ambiguous
+DOCX content is preserved rather than silently discarded.
+
+The first implementation increment adds:
+
+- Section-aware degree, certification, course, publication and link extraction.
+- MSc, BSc and PhD abbreviation recognition.
+- Replacement reconciliation modes and a fresh-extraction review action.
+- Change-category review for extracted facts.
+- Comma-separated skill splitting.
+- Professional-fit and eligibility separation.
+- Effective normalized weights in the scoring breakdown.
+- Assessment timestamps and a Recalculate match control.
+
+**Final validation, 2026-12-28:**
+
+| Check | Result |
+|---|---|
+| Regression suite | 1047 tests passed after G8.9; the supplied 86.75 example passed separately |
+| Real Word acceptance | 8 passed; 22 postings and 5 executives |
+| Simulated campaign | Passed; 256 applications received, 240 submitted, 19 unknown outcomes |
+| Concurrency | Package preparation serialized; the campaign rerun had no duplicate-package warning |
+| Fictional extraction | Three degrees, courses, certifications, publications and professional links are classified separately |
+| Scoring transparency | Effective percentages, professional fit, eligibility restrictions and assessment timestamps are shown |
+
+Local implementation commits:
+
+| Increment | Commit |
+|---|---|
+| Extraction, reconciliation, skills and scoring foundation | `d982017` |
+| Stable assessment timestamps | `314644d` |
+| Concurrent package preparation protection | `5ffc6e3` |
+
+**Limits, stated honestly:**
+
+- Fixed rules can choose, reorder and quote. They cannot write good new sentences or imitate a tone. For most postings the original is
+  the right answer.
+- The claim check compares words and figures. It cannot judge meaning.
+- Suggestions depend on common words. Results that fit in other words have to be chosen by the candidate.
+- Resumes need clear headings and a Word file. Text boxes, mixed formatting and PDF files are not changed.
+- Only fictional documents were used. How well real resumes work is unknown.
+- Without Word, candidates make the PDFs themselves. This was tested with simulated PDFs only.
+
 ## What costs money
 
 | Free | Possibly paid |
@@ -388,6 +521,7 @@ deployment each need separate authorization.
 - Recruiter messages are understood in common English wordings only, and must be saved as files by hand.
 - If a site stores pages one by one, what it stored earlier is not read back before submitting. A crash
   starts again from the first page and can leave an unfinished draft on the site.
+- After a document was approved for a stopped application, its status has to be set to shortlisted to have it prepared again.
 - A kit made from published questions can miss some that only appear on the form.
 - Kits have not been tried with a real application form or real candidate data, and the harder forms only
   with the local test website.

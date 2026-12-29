@@ -3,11 +3,7 @@
 import pytest
 
 from careerpilot.automation.documents import (
-    choose_resume,
-    chosen_resume,
-    current_hash,
     get_document,
-    uploaded_resumes,
 )
 from careerpilot.db import AuditEvent
 from careerpilot.resume import make_slug, profile_from_yaml, profile_to_yaml
@@ -22,6 +18,7 @@ from careerpilot.schemas import (
     ProfileFile,
     Skill,
 )
+from careerpilot.versions import choose_resume, chosen_resume, uploaded_resumes
 from careerpilot.workspace import CandidateWorkspace, NotFound
 
 MANAGER = Experience(
@@ -170,14 +167,14 @@ def test_replacing_the_file_does_not_touch_facts(morgan, make_job):
     job, _ = morgan.save_job(make_job())
     assert chosen_resume(morgan) is new  # Without a choice, the newest one.
     choose_resume(morgan, old)
-    assert get_document(morgan, "resume", job, morgan.facts("verified"), None).sha256 == old.sha256
+    assert get_document(morgan, "resume", job).sha256 == old.sha256
     # The same file again is still the same document, and can be chosen again.
     choose_resume(morgan, morgan.add_document("resume", "new.docx", b"new"))
     assert (chosen_resume(morgan), len(uploaded_resumes(morgan))) == (new, 2)
     assert snapshot(morgan) == before
     choose_resume(morgan, None)
     assert chosen_resume(morgan) is None
-    assert current_hash(morgan, "resume", job, morgan.facts("verified")) != new.sha256
+    assert get_document(morgan, "resume", job) is None  # Nothing approved, nothing sent.
 
 
 def test_another_persons_file_cannot_be_chosen(morgan, ws):

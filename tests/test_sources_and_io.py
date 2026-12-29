@@ -207,6 +207,42 @@ def test_alert_email_links():
 # --- Resume, profile and export ---
 
 
+def test_fictional_degrees_courses_publications_and_links_are_distinct():
+    text = """Fiction Example
+Education
+PhD in Data Science in Astrophysics, Example Central University
+MSc in Applied Statistics, Example Piraeus University
+BSc Mathematics, Example Patras University
+Certifications
+Foundation in Example Project Management, certified by Example Certification Board
+Professional Development
+The Fictional Language Model Course (Transformers, Fine-Tuning), Example AI Provider, 2025
+Select Publications
+Fiction Example and Jamie Example (2024). A Fictional Article. Journal of Fictional Science 12(3), 10-25.
+Professional Links
+https://www.linkedin.com/in/fiction-example
+https://github.com/fiction-example
+Skills
+Statistics, Probability, Model Evaluation, A/B Testing
+"""
+    draft = draft_profile(text)
+    assert [degree.level for degree in draft.education] == [
+        "doctorate",
+        "master",
+        "bachelor",
+    ]
+    assert len(draft.certifications) == 1
+    assert len(draft.professional_development) == 1
+    assert len(draft.publications) == 1
+    assert {link.label for link in draft.professional_links} >= {"LinkedIn", "GitHub"}
+    assert {skill.name for skill in draft.skills} >= {
+        "Statistics",
+        "Probability",
+        "Model Evaluation",
+        "A/B Testing",
+    }
+
+
 def test_resume_draft_from_docx():
     document = Document()
     for line in (

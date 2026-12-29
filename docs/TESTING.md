@@ -1,9 +1,10 @@
 # Testing
 
 ```powershell
-pytest                 # everything except the full campaign; about 20 minutes
+pytest                 # everything except the campaign and Word; about 25 minutes
 pytest tests/test_workflow.py              # one file
-pytest -m acceptance -s                    # the full campaign; about 35 minutes
+pytest -m acceptance -s                    # the full campaign; about 40 minutes
+pytest -m word -s                          # starts Word for fictional documents; about 5 minutes
 ruff check .
 ruff format .
 ```
@@ -39,6 +40,13 @@ ruff format .
 | `tests/test_onboarding.py` | The next step, for the right person |
 | `tests/test_backup.py` | Backups: complete, private, checked, and safe to restore |
 | `tests/test_install.py` | The two files to double-click, without downloads, and updating the data |
+| `tests/test_supporting.py` | Additional documents and confirmed statements |
+| `tests/test_tailoring.py` | Counting words, protection, suggestions and planted errors |
+| `tests/test_rendering.py` | PDFs, pages and layout; with the real Word if marked `word` |
+| `tests/test_versions.py` | Versions for one job: approval, what ends it, isolation |
+| `tests/test_letters.py` | Letters: quoted results and refused claims |
+| `tests/test_tailoring_acceptance.py` | 22 postings and 5 executives with the real Word, judged by separate code |
+| `tests/test_versions.py` | G8.8 resume strategies, recommendation fingerprints and package selection |
 | `tests/test_dashboard.py` | Every page and the main actions |
 
 Tests use a temporary database, a fake HTTP transport and a website on this computer.
@@ -64,6 +72,15 @@ approved. It can misbehave on request: `captcha`, `login`, `new_question`, `unav
 | 200 | Several pages, custom controls, questions that appear later |
 | 300 | Embedded in another page, files sent to a separate host, a dropdown built from a button |
 | 400 | The server stores each page before showing the next |
+
+## Tailoring and letters
+
+`tests/executives.py` has five fictional executives. Their resumes use different layouts: plain, formatted by hand, tables, a text box,
+and one without recognizable headings. Most tests use a simple PDF from `tests/pdfs.py` instead of Word. The tests marked `word` need
+Word and are never part of the normal run.
+
+`test_tailoring_acceptance.py` does not use CareerPilot's own checks to judge the result. It reads the XML and the PDF itself, so a
+mistake in those checks would be noticed.
 
 ## The campaign
 

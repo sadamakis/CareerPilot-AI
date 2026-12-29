@@ -74,6 +74,9 @@ CareerPilot only uses what you have confirmed, so this step matters most.
   in your resume and must be replaced: click **Correct**. Until then, **Confirm all** is refused.
 - For each job, say how many people you led, or `0`. Resumes often leave this out, and many jobs ask for it.
 - **Add something that is missing** at the bottom adds a job, skill, degree, certificate, or an industry you have worked in.
+- Entries CareerPilot cannot classify stay under **Needs classification**. Use **Change category** or correct the entry rather
+  than guessing.
+- A comma-separated skill entry is offered as separate skills for review. Confirm only skills you actually have.
 
 The buttons at the top show what is **To check**, **Confirmed** and **Not used**.
 
@@ -128,6 +131,51 @@ CareerPilot can only prevent double applications that it knows about. On the pag
 
 If you have not applied anywhere, go to **Start** and click **I have not applied anywhere yet**.
 
+## Step 7. Add other evidence (optional)
+
+Do you have a longer resume, a list of what you achieved at one employer, or an earlier cover letter? On the page **Additional
+information**:
+
+1. Under **What is it?**, choose the kind of document. Click **Upload**, choose the file, and click **Save these documents**.
+2. Open the document in the list below. CareerPilot shows the statements it found.
+3. Tick what is **true**, correct the words if necessary, and click **Save what I ticked. It is true**.
+
+![Statements found in a list of accomplishments](images/additional-information.png)
+
+- These documents are never sent and never replace your resume. Only statements you ticked are used, for example in cover
+  letters, and they do not change scores.
+- From an earlier letter, tick only sentences that fit **any** employer.
+- **Write a statement yourself** at the bottom also takes sentences for the summary of your resume. CareerPilot can suggest
+  one of them when it fits a posting.
+
+## Step 8. Decide how far your resume may be adapted (optional)
+
+On the page **My resume**, under **Application resume strategy**, choose one of two options:
+
+| Choice | Meaning |
+|---|---|
+| **Always use my original resume** | The primary resume is used unchanged for every job. CareerPilot does not make or evaluate tailoring suggestions. This is the default |
+| **Let CareerPilot decide** | CareerPilot evaluates each job and recommends the original or a small, evidence-supported tailoring. You must approve every tailored resume before it is used |
+
+If you choose **Let CareerPilot decide**, set the existing limits below. The defaults are Level 1, 10% of the words and 2 pages.
+
+![Always use the original resume](images/resume-strategy-original.png)
+
+![Let CareerPilot decide and set the tailoring limits](images/resume-strategy-decide.png)
+
+| Setting | Meaning |
+|---|---|
+| **Original: never change my resume** | The same file for every job |
+| **Minimal: small changes to the summary and skills (recommended)** | Skills in another order, the posting's word for the same skill, or one of your prepared sentences |
+| **Moderate: also add confirmed skills and make my own changes** | Also adds confirmed skills that are missing, and you can reword something yourself |
+| **At most this share of the words (%)** | A limit, not a goal |
+| **Longest resume** | For example 2 pages. It is checked in the finished document |
+
+![The limits on the page My resume](images/resume-limits.png)
+
+Your achievements, figures, employers, titles, dates and qualifications are protected: CareerPilot never suggests changing them.
+This works with Word files (`.docx`). A PDF cannot be adapted without damaging how it looks, so it is always sent unchanged.
+
 ## Check that everything is right
 
 - [ ] The **Candidate** list at the top left shows **your** name.
@@ -145,10 +193,11 @@ jobs are scored again. Applications that were prepared with an old fact have to 
 
 **A new resume:** open **My resume** and upload it. Then there are two separate decisions, and you can make one or both:
 
-| Button | What it does |
+| Choice | What it does |
 |---|---|
-| **Send this file from now on** | Your next applications use this file. Your facts stay as they are |
-| **Compare it with my facts** | Shows what is new, different or missing. Nothing changes until you save |
+| **Replace résumé only** | Your next applications use this file. Existing confirmed facts stay unchanged |
+| **Re-extract and review** | Shows new, changed, missing and ambiguous facts. Nothing changes until you save |
+| **Start a fresh extraction review** | Archives only unconfirmed résumé-extraction entries so you can rebuild the review queue |
 
 ![Comparing a new resume with the known facts](images/resume-compare.png)
 

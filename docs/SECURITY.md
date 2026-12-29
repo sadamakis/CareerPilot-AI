@@ -82,6 +82,19 @@ A kit contains contact details, answers and documents. The .zip file is **not en
 - CareerPilot cannot upload or email a kit. Deleting the candidate deletes their kits, but not copies
   made elsewhere.
 
+## Documents for one job, and Word
+
+- Only the candidate's own resume, or a version they approved for that job, can enter an application. This is checked when the
+  application is prepared, when it is authorized, and again immediately before sending.
+- Additional documents are never sent. Only statements the candidate confirmed are used.
+- PDFs are made by Word from a temporary copy in CareerPilot's data folder, which is deleted afterwards. The PDF itself is kept with the
+  candidate's documents and erased with them.
+- Files with macros, embedded objects or links that load something are refused before Word opens them. A link to a template is
+  removed from the copy.
+- No setting of Word or Windows is changed, and no question of Word is answered.
+- **Word is outside offline mode.** It is a separate program, may contact Microsoft as in normal use, and CareerPilot can neither see nor
+  prevent that. It is started only when the candidate clicks.
+
 ## Records of what was sent
 
 Each attempt keeps a picture of the completed form next to the candidate's documents, so you can see
@@ -138,6 +151,8 @@ the program, its command line and its start time.
   if it is enabled.
 - **Backups are not encrypted.** They are refused unless the user states that the data is fictional. There is no approved
   way to back up real data yet.
+- **Claims are checked by words and figures, not by meaning.** A false statement that uses only confirmed words is not found. The
+  candidate reads and approves every document.
 - **Copies stay behind.** Backups, exports, the database copy made before an update, and data moved aside by a restore are
   not erased when a candidate is deleted.
 - **No dashboard sign-in.** Anyone using your Windows session can see all candidates. Add sign-in

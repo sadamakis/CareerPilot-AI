@@ -41,6 +41,13 @@ It is one Python application with clear module boundaries, not a set of services
 | `ai.py` | What AI is asked, and how its replies are checked |
 | `onboarding.py` | The next step for a candidate, derived from what is stored |
 | `resume.py`, `resume_update.py` | Reads a resume; compares a new one with what is known |
+| `supporting.py` | Additional documents and the statements confirmed from them |
+| `docx_text.py` | Reads and changes the words of a Word file, counts changes, and proves that nothing else differs |
+| `tailoring.py` | What may change in a resume, what is protected, and suggestions for one job |
+| `claims.py` | Finds claims in a text that no confirmed fact supports |
+| `letters.py` | Cover letters from confirmed facts |
+| `rendering.py` | Makes a PDF with Word and compares it with the original's |
+| `versions.py`, `job_documents.py` | Versions for one job, their approval, and which document may be used |
 | `backup.py` | Portable, verified backups, and restoring them |
 | `matching/preferred.py` | Preferred employers and industries, outside the score |
 | `dashboard/` | One module per group of pages. `common.py` holds what they share |
@@ -48,7 +55,7 @@ It is one Python application with clear module boundaries, not a set of services
 | `assessment.py` | Measures how much of real application forms could be completed |
 | `automation/runner.py` | Drives the browser: read, fill, check, send, record the answer |
 | `automation/forms.py` | Understands forms and matches questions to confirmed facts |
-| `automation/documents.py` | Resume and cover letter from templates and confirmed facts |
+| `automation/documents.py` | The document for an application, and a simple resume for people without one |
 | `automation/testsite.py` | The local pretend employer website |
 | `automation/market.py` | Five pretend employers with many jobs, for whole campaigns |
 | `migrations/` | Database upgrades, applied automatically when the database is opened |
@@ -93,6 +100,31 @@ confirmed.
 `resume_update.compare` pairs old and new entries by several signs, such as employer, title and start, so order and spelling do
 not matter. Details the resume does not mention are kept. Without a choice nothing is changed or removed. Which file is sent is
 a separate decision, stored as an entry in the log.
+
+### Everything in a resume is protected, with two exceptions
+A program can find "$4M", but not that "turned around a failing division" is an achievement. So `tailoring.py` does not look for
+what to protect: only the summary and lists of skills can change, and even there sentences with figures, results, employers, titles
+or qualifications stay word for word. Unchanged text is the only proof of unchanged meaning. If the sections are not clear, nothing
+is suggested.
+
+### The original file is the template
+A tailored resume is not rebuilt. `docx_text.replace_text` replaces letters inside the candidate's own file and copies everything else
+byte for byte. The check does not trust this: it compares both files, the structure without its text, and every paragraph.
+*Trade-off:* text that is formatted in several ways, text boxes, fields and PDF files cannot be changed.
+
+### Pages are counted on paper
+A Word file does not know reliably how many pages it has. The PDF decides, and its text, fonts, sizes and positions are compared with
+the original's PDF. Without a PDF there is no approval, and the original is used.
+
+### Approval of a document is not approval of an application
+A `JobDocument` is one frozen version for one job. Its approval ends when the resume, the posting, a fact it uses or the limits
+change. `usable_document` is the only way to a document, for kits, for the browser and for the last check before sending, so nothing
+unapproved can be included in any mode. The approval of the application, and its 24 hours, come on top.
+
+### Rules write letters, the candidate gives them a voice
+Without a language model CareerPilot can choose and quote, but not write well. Results are therefore quoted word for word, and
+the candidate edits the text. `claims.py` refuses figures, results, skills and qualifications without a confirmed fact. It compares
+figures with their units, but it cannot judge meaning. That stays with the candidate.
 
 ### Wishes that are not scored
 Preferred employers and industries are shown next to the score. How much they should count has not been measured, and an

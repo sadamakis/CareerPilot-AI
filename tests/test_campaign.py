@@ -16,6 +16,7 @@ from collections import Counter
 from datetime import timedelta
 
 import pytest
+from pdfs import approve_letter, approve_tailored_resume
 from test_simulation import person, verify
 
 from careerpilot import attempts as attempts_module
@@ -33,12 +34,13 @@ from careerpilot.safety import (
     stop_everything,
     stop_problem,
 )
-from careerpilot.workflow import approve, awaiting_approval
+from careerpilot.workflow import CANDIDATE, approve, awaiting_approval, move
 from careerpilot.workspace import CandidateWorkspace
 
 FAULTS = {
     None: 78, "no_confirmation": 2, "drop_connection": 2, "reject": 3, "down_once": 4,
     "upload_error": 2, "new_question": 3, "login": 2, "captcha": 2, "silent_check": 2,
+    "letter_required": 4,
 }  # fmt: skip
 TIMEOUT = 8_000
 POSITIONS, REPOSTS, ENOUGH = 40, 4, 200
@@ -57,6 +59,7 @@ class Person(threading.Thread):
         self.steps: Counter[str] = Counter()
         self.refusals: Counter[str] = Counter()
         self.never_approved: set[int] = set()
+        self.looked_at: set[int] = set()
         self.problem: BaseException | None = None
 
     def sent(self):
@@ -101,6 +104,24 @@ class Person(threading.Thread):
                 self.refusals[re.sub(r"Unit \d+", "Unit N", str(refusal))] += 1
             ws.session.commit()
 
+    def approve_documents(self, ws):
+        """The candidate writes some letters and adapts some resumes, before and after a refusal."""
+        for job in ws.jobs():
+            state = job.application.state if job.application else None
+            if state not in (None, "shortlisted", "exception") or job.id in self.looked_at:
+                continue
+            needed = state == "exception" and "Cover letter" in str(job.application.decision)
+            if state != "exception" or needed:
+                self.looked_at.add(job.id)
+                if needed or self.chance.random() < 0.15:
+                    approve_letter(ws, job)
+                    self.events["letters approved"] += 1
+                if self.chance.random() < 0.15 and approve_tailored_resume(ws, job):
+                    self.events["resumes approved"] += 1
+                if needed:
+                    move(ws, job.application.id, "shortlisted", CANDIDATE)
+                    ws.session.commit()
+
     def outdated_approvals(self, ws):
         """Changing any rule ends every approval given so far."""
         profile = ws.profile.model_dump(mode="json")
@@ -127,6 +148,7 @@ class Person(threading.Thread):
     def work(self, day, session):
         """Returns whether anything happened."""
         ws, before = self.open(session), self.sent()
+        self.approve_documents(ws)
         if ws.profile.authorization.mode == "supervised" and not stop_problem(ws):
             self.approve_some(ws)
             if day == 2:
@@ -216,5 +238,6 @@ def test_the_full_campaign(session, settings, monkeypatch):
     for name in (
         "interrupted before sending", "interrupted while sending", "emergency stops",
         "competing runs", "pauses", "approvals", "approvals outdated on purpose",
+        "letters approved", "resumes approved",
     ):  # fmt: skip
         assert events[name] > 0, name

@@ -8,20 +8,29 @@ import threading
 
 import pytest
 from docx import Document as open_docx
+from pdfs import (
+    approve,
+    approve_general_resume,
+    approve_letter,
+    approve_tailored_resume,
+    resume_with_skills,
+)
 from sqlalchemy import text
 
 from careerpilot import attempts as attempts_module
 from careerpilot.attempts import attempts
-from careerpilot.automation.demo import demo_profile
+from careerpilot.automation.demo import demo_profile, give_resume
 from careerpilot.automation.forms import plan_answers
 from careerpilot.automation.runner import TEST_SITE, execute, prepare, run
-from careerpilot.automation.testsite import LocalSite, import_test_job
+from careerpilot.automation.testsite import JOB, LocalSite, import_test_job
 from careerpilot.db import Document, Fact, open_database
 from careerpilot.history import record_external, submissions
+from careerpilot.letters import make_letter
 from careerpilot.packages import content_of, latest_package
 from careerpilot.policy import FormField, FormReport
 from careerpilot.safety import resume
 from careerpilot.schemas import ApplicationAnswer
+from careerpilot.versions import choose_resume, chosen_resume, withdraw_version
 from careerpilot.workflow import (
     CANDIDATE,
     move,
@@ -43,6 +52,10 @@ def site():
 @pytest.fixture
 def me(session, settings):
     ws = CandidateWorkspace.import_profile(session, demo_profile(), settings, confirm_facts=True)
+    give_resume(ws)
+    profile = ws.profile.model_dump(mode="json")
+    profile["resume_strategy"] = "decide"
+    ws.candidate.profile = profile
     session.commit()
     return ws
 
@@ -101,7 +114,7 @@ def test_job_to_confirmation_without_intervention(me, site):
     }
     package = content_of(latest_package(me, job.application.id))
     assert received.files == {d.field: (d.filename, d.sha256) for d in package.documents}
-    assert set(received.files) == {"resume", "cover_letter"}
+    assert set(received.files) == {"resume"}  # The optional letter was not approved.
 
     [entry] = submissions(me)
     assert (entry.origin, entry.status) == ("agent", "confirmed")
@@ -120,16 +133,82 @@ def test_uploaded_resume_is_preferred_to_the_template(me, site):
     assert site.received[0].files["resume"] == ("My CV.docx", uploaded.sha256)
 
 
-def test_generated_documents_contain_only_confirmed_facts(me, site):
+def test_a_generated_resume_contains_only_confirmed_facts(me, site):
+    choose_resume(me, None)
     fact = next(f for f in me.facts() if f.content.get("name") == "Tableau")
     me.set_fact_status(fact.id, "unverified")
+    approve_general_resume(me)
     application = shortlist(me, import_test_job(me, site).id)
-    package = content_of(prepare(me, application.id, TEST_SITE))
-    for item in package.documents:
-        with open(me.get(Document, item.document_id).stored_path, "rb") as file:
-            words = "\n".join(p.text for p in open_docx(io.BytesIO(file.read())).paragraphs)
-        assert "Python" in words and "Tableau" not in words
-        assert item.fact_ids and fact.id not in item.fact_ids
+    [item] = content_of(prepare(me, application.id, TEST_SITE)).documents
+    with open(me.get(Document, item.document_id).stored_path, "rb") as file:
+        words = "\n".join(p.text for p in open_docx(io.BytesIO(file.read())).paragraphs)
+    assert "Python" in words and "Tableau" not in words
+    assert item.fact_ids and fact.id not in item.fact_ids
+
+
+def test_a_resume_nobody_approved_is_not_sent(me, site):
+    choose_resume(me, None)
+    import_test_job(me, site)
+    [result] = run(me)
+    assert result.state == "exception" and "Resume (needs your approval)" in result.detail
+    assert site.received == []
+
+
+def test_an_approved_letter_and_version_are_sent_for_this_job_only(me, site):
+    job = import_test_job(me, site)
+    site.postings[102] = JOB | {"title": "Head of Reporting", "requisition": "REQ-2002"}
+    import_test_job(me, site, number=102)
+    letter, original = approve_letter(me, job), chosen_resume(me)
+    choose_resume(me, me.add_document("resume", "cv.docx", resume_with_skills(me, "Tableau")))
+    version = approve_tailored_resume(me, job)
+    assert version and version.sha256 != original.sha256
+    run(me)
+    sent = {r.job: {k: sha for k, (_, sha) in r.files.items()} for r in site.received}
+    assert sent[101] == {
+        "resume": version.sha256, "cover_letter": letter.sha256,
+    }  # fmt: skip
+    assert sent[102] == {"resume": chosen_resume(me).sha256}
+
+
+def test_a_required_letter_waits_for_the_candidate(me):
+    with LocalSite(fault="letter_required") as site:
+        job = import_test_job(me, site)
+        [result] = run(me)
+        assert result.state == "exception"
+        assert "Cover letter (needs your approval)" in result.detail
+        assert run(me) == [] and site.received == []
+        letter = approve_letter(me, job)
+        move(me, job.application.id, "shortlisted", CANDIDATE)
+        [result] = run(me)
+        assert result.state == "submitted"
+        assert site.received[0].files["cover_letter"][1] == letter.sha256
+
+
+@pytest.mark.parametrize("what", ["withdrawn", "replaced", "posting"])
+def test_a_document_changed_after_the_authorization_is_not_sent(me, site, what):
+    job = import_test_job(me, site)
+    letter = approve_letter(me, job)
+    application = shortlist(me, job.id)
+    prepare(me, application.id, TEST_SITE)
+    assert request_authorization(me, application.id).outcome == "authorized"
+    if what == "withdrawn":
+        withdraw_version(me, letter.id)
+    elif what == "replaced":
+        text = letter.details["text"].replace("Thank you for your consideration.", "Thank you.")
+        approve(me, make_letter(me, job, text))
+    else:
+        job.description += " One more duty."
+    me.session.commit()
+    [result] = run(me)
+    assert result.state == "exception" and "cover letter" in result.detail
+    assert site.received == []
+
+
+def test_a_letter_approved_later_is_not_forgotten(me, approved, site):
+    approve_letter(me, approved.job)
+    [result] = run(me)
+    assert result.state == "exception" and "is not included yet" in result.detail
+    assert site.received == []
 
 
 def test_a_kit_is_replaced_by_an_inspected_package_before_sending(me, site, approved):
@@ -179,7 +258,7 @@ def test_changed_contact_details_stop_it(me, site, approved):
 
     execute(me, approved.id, TEST_SITE, observe=at("filled", change_email))
     assert site.received == []
-    assert "no longer confirmed" in last_attempt(me, approved).detail
+    assert "not supported by confirmed facts" in last_attempt(me, approved).detail
 
 
 def test_a_reused_fact_id_does_not_count_as_the_approved_fact(me, site):

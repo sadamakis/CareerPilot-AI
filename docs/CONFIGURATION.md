@@ -25,9 +25,11 @@ the repository.
 | `employer_record` | `employers`, and `complete: true` if it lists everyone you ever worked for. Only a complete list can answer "have you worked here before?" with no |
 | `availability` | `notice_period`, `earliest_start` |
 | `salary_expectation` | `amount`, `currency`, `period`. What to tell employers; your minimum in `preferences` stays private |
+| `accomplishments` | `text`, and `company` if it belongs to one. Quoted word for word in cover letters, never scored |
+| `statements` | `text`, and `use`: `letter` or `summary`. Complete sentences you want to reuse |
 | `answers` | See below |
 
-The pages **My facts** and **My answers** cover all of these without editing the file.
+The pages **My facts**, **My answers** and **Additional information** cover all of these without editing the file.
 
 #### Saved answers
 
@@ -99,6 +101,24 @@ profile. See it with `careerpilot platforms`, and the reasons in [Platforms](PLA
 To update an entry, read the platform's current rules, then set the status, basis, source, `reviewed`
 and `review_by`. Employers' application limits need no setting; they are read from the postings.
 
+### `tailoring`
+
+How far your resume may be adapted to one job. The page **My resume** covers it. Every version still needs your approval.
+
+`resume_strategy: original` is the safe default for new and existing candidates. `resume_strategy: decide` enables
+automatic job-by-job recommendations. The value is stored separately for each candidate.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `level` | 1 | 0: never. 1: minimal. 2: moderate. Level 3, extensive rewriting, would need a language model and does not exist |
+| `maximum_change` | 10 | The most words that may differ, in percent of the original. A ceiling, not a target |
+| `maximum_pages` | none | None means: not more pages than the original |
+
+**How words are counted.** A word is what stands between spaces, without punctuation around it. Each inserted, deleted or replaced
+word counts once. A moved word is deleted and inserted, so it counts twice. Capital letters matter, punctuation alone does not.
+The result is divided by all words of your original, including headers, footers, tables and text boxes, and not rounded. It is
+always compared with your original, never with an earlier version, and your own changes count too.
+
 ### `ai`
 
 Off by default. CareerPilot is useful without it.
@@ -133,8 +153,9 @@ and `careerpilot secret adzuna_app_key`.
 
 ## Application documents
 
-The resume chosen on the page **My resume** is sent unchanged; without a choice, the newest upload. If there is none, or you
-choose so, a resume is written from your confirmed facts. The cover letter uses
+The resume chosen on the page **My resume** is sent unchanged; without a choice, the newest upload. For one job, a version you
+approved is sent instead. If there is no resume, one can be written from your confirmed facts; it needs your approval as well.
+A cover letter is only sent if you approved it for that job, in every mode. The short letter uses
 [cover_letter.txt](../src/careerpilot/defaults/cover_letter.txt); a paragraph is left out if no
 confirmed fact supports it.
 

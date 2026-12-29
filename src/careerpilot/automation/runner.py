@@ -39,7 +39,6 @@ from careerpilot.automation.documents import get_document
 from careerpilot.automation.forms import (
     CannotFill,
     Plan,
-    accepts,
     differences,
     expected_values,
     fill_fields,
@@ -51,7 +50,14 @@ from careerpilot.automation.forms import (
 )
 from careerpilot.db import Application, ApplicationPackage, Fact, Job, utcnow
 from careerpilot.history import find_duplicates
-from careerpilot.packages import PackageContent, application_url, content_of, latest_package
+from careerpilot.packages import (
+    NOT_APPROVED,
+    PackageContent,
+    accepts,
+    application_url,
+    content_of,
+    latest_package,
+)
 from careerpilot.policy import FormField, FormReport
 from careerpilot.safety import stop_problem
 from careerpilot.workflow import (
@@ -300,8 +306,12 @@ def _plan_fields(
     plan = plan_answers(FormReport(fields=fields), facts, context, interpret)
     by_name = {f.name: f for f in plan.form.fields}
     for name, kind in plan.uploads.items():
-        document = get_document(ws, kind, job, facts, name)
-        if accepts(by_name[name], document.filename):
+        document = get_document(ws, kind, job, name)
+        if document is None:
+            # Optional: stays empty. Required: the candidate has to approve one first.
+            if by_name[name].required:
+                plan.form.unanswered_questions.append(f"{by_name[name].label} {NOT_APPROVED}")
+        elif accepts(by_name[name], document.filename):
             plan.documents.append(document)
         elif by_name[name].required:
             plan.form.unanswered_questions.append(
@@ -348,7 +358,9 @@ def _rehearse_page(
         labels = {f.label for f in part.form.fields if f.name in shown}
         whole.form.fields += [f for f in part.form.fields if f.name in shown]
         whole.form.unanswered_questions += [
-            q for q in part.form.unanswered_questions if q in labels or "(accepts" in q
+            q
+            for q in part.form.unanswered_questions
+            if q in labels or "(accepts" in q or q.endswith(NOT_APPROVED)
         ]
         whole.form.declarations += [d for d in part.form.declarations if d in labels]
         whole.answers += [a for a in part.answers if a.field in shown]

@@ -36,8 +36,11 @@ packages = ["src/careerpilot"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q -m 'not acceptance'"
-markers = ["acceptance: the full simulated campaign; takes about 35 minutes"]
+addopts = "-q -m 'not acceptance and not word'"
+markers = [
+    "acceptance: the full simulated campaign; takes about 35 minutes",
+    "word: starts the Word program on this computer to make PDFs of fictional documents",
+]
 
 [tool.ruff]
 line-length = 100

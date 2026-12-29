@@ -74,12 +74,68 @@ class Certification(Model):
     kind: Literal["certification"] = "certification"
     name: str
     aliases: list[str] = []
+    organization: str | None = None
+    issue_date: str | None = None
+    expiration_date: str | None = None
+    credential_id: str | None = None
+    verification_url: str | None = None
+
+
+class ProfessionalDevelopment(Model):
+    kind: Literal["professional_development"] = "professional_development"
+    course_title: str
+    provider: str | None = None
+    completion_year: int | None = Field(default=None, ge=1900, le=2100)
+    topics: list[str] = []
+    certificate_status: str | None = None
+
+
+class Publication(Model):
+    kind: Literal["publication"] = "publication"
+    title: str
+    authors: list[str] = []
+    year: int | None = Field(default=None, ge=1000, le=2100)
+    publication_name: str | None = None
+    volume: str | None = None
+    issue: str | None = None
+    pages: str | None = None
+    doi: str | None = None
+    url: str | None = None
+    publication_type: str = "article"
+
+
+class ProfessionalLink(Model):
+    kind: Literal["professional_link"] = "professional_link"
+    label: str
+    url: str
+
+
+class NeedsClassification(Model):
+    kind: Literal["needs_classification"] = "needs_classification"
+    text: str
+    section: str | None = None
 
 
 class Industry(Model):
     kind: Literal["industry"] = "industry"
     name: str
     aliases: list[str] = []
+
+
+class Accomplishment(Model):
+    """A result the candidate confirmed, in their own words. Quoted, never rewritten or scored."""
+
+    kind: Literal["accomplishment"] = "accomplishment"
+    text: str
+    company: str | None = None
+
+
+class Statement(Model):
+    """A sentence the candidate wants to reuse in cover letters or in the resume's summary."""
+
+    kind: Literal["statement"] = "statement"
+    text: str
+    use: Literal["letter", "summary"] = "letter"
 
 
 class ApplicationAnswer(Model):
@@ -175,7 +231,13 @@ FactContent = Annotated[
     | Skill
     | Education
     | Certification
+    | ProfessionalDevelopment
+    | Publication
+    | ProfessionalLink
+    | NeedsClassification
     | Industry
+    | Accomplishment
+    | Statement
     | ApplicationAnswer,
     Field(discriminator="kind"),
 ]
@@ -251,6 +313,23 @@ class AuthorizationRules(Model):
         return names.get(value, value)
 
 
+class Tailoring(Model):
+    """How far a resume may be adapted to one job. Every version needs the candidate's approval.
+
+    level:
+      0  never: always the original
+      1  minimal: order of skills, the posting's word for the same skill, prepared summary sentences
+      2  moderate: also adds confirmed skills and allows the candidate's own changes
+    Level 3, extensive rewriting, would need a language model and is not available.
+    """
+
+    level: int = Field(default=1, ge=0, le=2)
+    # The most words that may differ, in percent of the original's words. A ceiling, not a target.
+    maximum_change: float = Field(default=10, ge=0, le=100)
+    # None: not more pages than the original.
+    maximum_pages: int | None = Field(default=None, ge=1, le=20)
+
+
 class AISettings(Model):
     provider: Literal["none", "ollama", "openai_compatible", "manual"] = "none"
     model: str = ""
@@ -281,6 +360,8 @@ class CandidateProfile(Model):
     contact: Contact = Contact()
     preferences: Preferences = Preferences()
     authorization: AuthorizationRules = AuthorizationRules()
+    tailoring: Tailoring = Tailoring()
+    resume_strategy: Literal["original", "decide"] = "original"
     discovery: Discovery = Discovery()
     ai: AISettings = AISettings()
     # Overrides merged over defaults/scoring.yaml.
@@ -304,7 +385,13 @@ class ProfileFile(CandidateProfile):
     skills: list[Skill | str] = []
     education: list[Education] = []
     certifications: list[Certification | str] = []
+    professional_development: list[ProfessionalDevelopment] = []
+    publications: list[Publication] = []
+    professional_links: list[ProfessionalLink] = []
+    needs_classification: list[NeedsClassification] = []
     industries: list[Industry | str] = []
+    accomplishments: list[Accomplishment] = []
+    statements: list[Statement] = []
     answers: list[ApplicationAnswer] = []
 
     def facts(self) -> list[FactContent]:
@@ -320,7 +407,13 @@ class ProfileFile(CandidateProfile):
             *named(Skill, self.skills),
             *self.education,
             *named(Certification, self.certifications),
+            *self.professional_development,
+            *self.publications,
+            *self.professional_links,
+            *self.needs_classification,
             *named(Industry, self.industries),
+            *self.accomplishments,
+            *self.statements,
             *self.answers,
         ]
 
@@ -392,6 +485,7 @@ class RequirementResult(Model):
 class DimensionResult(Model):
     name: str
     weight: float
+    effective_percent: float | None = None
     # None means the posting or profile does not say.
     score: float | None
     reason: str
@@ -405,6 +499,10 @@ class RoleType(StrEnum):
 
 class EvaluationResult(Model):
     score: float
+    professional_score: float | None = None
+    eligibility_restrictions: list[str] = []
+    score_adjustments: list[str] = []
+    assessment_timestamp: str | None = None
     confidence: float
     recommendation: Literal["strong", "good", "possible", "weak", "reject"]
     role_type: RoleType

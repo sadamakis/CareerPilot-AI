@@ -10,8 +10,8 @@ import re
 from dataclasses import dataclass
 from datetime import date
 
-from careerpilot.automation.documents import cover_letter_paragraphs
 from careerpilot.db import Application, AuditEvent, Job
+from careerpilot.letters import approved_text
 from careerpilot.packages import content_of, latest_package
 from careerpilot.sites import ROUTES, Route, route_permissions, site_rule
 from careerpilot.sources.feeds import employer_key
@@ -118,10 +118,12 @@ def draft_email(ws: CandidateWorkspace, application_id: int) -> EmailDraft:
     package = latest_package(ws, application.id)
     if package is None:
         raise ValueError("Prepare the kit first")
-    paragraphs, _ = cover_letter_paragraphs(job, ws.facts("verified"))
+    # Only an approved letter makes claims. Otherwise the email just accompanies the documents.
+    note = f"Dear Hiring Team,\n\nPlease find attached my application for the {job.title} position."
+    body = approved_text(ws, job) or f"{note}\n\n{ws.candidate.name}"
     return EmailDraft(
         to=invitation.address,
         subject=f"Application: {job.title}",
-        body="\n\n".join(paragraphs),
+        body=body,
         attachments=[d.filename for d in content_of(package).documents],
     )

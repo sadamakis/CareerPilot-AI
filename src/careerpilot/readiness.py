@@ -31,6 +31,7 @@ from careerpilot.db import (
     Application,
     ApplicationAttempt,
     Job,
+    JobDocument,
     ReadinessRecord,
     ReadinessSnapshot,
     Submission,
@@ -38,13 +39,14 @@ from careerpilot.db import (
 )
 from careerpilot.history import find_duplicates
 from careerpilot.kit import missing_answers
-from careerpilot.packages import application_url, content_of, latest_package
+from careerpilot.packages import NOT_APPROVED, application_url, content_of, latest_package
 from careerpilot.policy import FormReport, Problem
 from careerpilot.routes import authorized_routes, confirmed_invitation
 from careerpilot.safety import stop_problem
 from careerpilot.schemas import EvaluationResult, Importance, Match, Model
 from careerpilot.sites import SIMULATED, registry_text
 from careerpilot.sources.feeds import GreenhouseBoard
+from careerpilot.versions import chosen_resume, usable_document
 from careerpilot.workflow import review
 from careerpilot.workspace import CandidateWorkspace, digest
 
@@ -171,10 +173,19 @@ def assess(ws: CandidateWorkspace, job: Job, published: FormReport | None) -> Re
         declared = {d.field for d in plan.declarations}
         questions = [f for f in required if f.kind != "file" and f.name not in declared]
         unanswered = plan.form.unanswered_questions
+        by_name = {f.name: f for f in form.fields}
+        unanswered += [
+            f"{by_name[name].label} {NOT_APPROVED}"
+            for name, kind in plan.uploads.items()
+            if by_name[name].required and usable_document(ws, kind, job) is None
+        ]
         if read:
             # Known only from trying it in the browser: no matching entry, or a refused file type.
             retry = {f.label for f in form.fields if f.kind != "lookup"}
-            unanswered += [q for q in read.unanswered_questions if q not in {*retry, *unanswered}]
+            unanswered += [
+                q for q in read.unanswered_questions
+                if q not in {*retry, *unanswered} and not q.endswith(NOT_APPROVED)
+            ]  # fmt: skip
             if ws.profile.authorization.allow_ai_matched_answers:
                 by_ai = {a.question for a in content.answers if a.source == "ai"}
                 unanswered = [q for q in unanswered if q not in by_ai]
@@ -266,9 +277,16 @@ def _basis(ws: CandidateWorkspace) -> str:
         )
     )
     facts = sorted((f.fingerprint, f.status) for f in ws.facts())
+    documents = ws.session.execute(
+        select(JobDocument.id, JobDocument.approved_at, JobDocument.ended_at).where(
+            JobDocument.candidate_id == ws.candidate.id
+        )
+    )
+    own = chosen_resume(ws)
     return digest(
         ws.candidate.profile, facts, [tuple(r) for r in history], [tuple(r) for r in states],
         utcnow().date(), registry_text(), _CALCULATION, modes.current(), stop_problem(ws),
+        [tuple(r) for r in documents], own.sha256 if own else None,
     )  # fmt: skip
 
 

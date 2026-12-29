@@ -16,7 +16,6 @@ from pydantic import ValidationError
 from careerpilot import modes
 from careerpilot.ai_providers import make_provider
 from careerpilot.attempts import recover_interrupted
-from careerpilot.automation.documents import choose_resume
 from careerpilot.backup import WARNING, check_backup, create_backup, restore_backup, save_backup
 from careerpilot.db import Application, Job, open_database
 from careerpilot.followup import (
@@ -68,6 +67,7 @@ from careerpilot.sites import (
 from careerpilot.sources.feeds import configured_sources
 from careerpilot.sources.http import make_client
 from careerpilot.sources.links import links_from_email, links_from_text
+from careerpilot.versions import choose_resume
 from careerpilot.workflow import (
     approve,
     awaiting_approval,
@@ -329,6 +329,8 @@ def _run_kit(ws: CandidateWorkspace, args: argparse.Namespace) -> int:
     print(f"{kit.job.title} at {kit.job.company or 'unknown employer'}, kit version {version}")
     print(f"{QUESTION_SOURCES[kit.source]}\nLink: {kit.link or 'unknown'}")
     print(f"{answered} answers, {len(kit.documents)} documents")
+    for text in kit.waiting:
+        print(f"  {text}")
     for title, texts in (
         ("Only you can answer", kit.missing),
         ("Read and decide yourself", kit.declarations),

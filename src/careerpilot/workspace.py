@@ -27,6 +27,7 @@ from careerpilot.db import (
     Document,
     Fact,
     Job,
+    JobDocument,
     PositionClaim,
     ReadinessRecord,
     ReadinessSnapshot,
@@ -134,8 +135,8 @@ class CandidateWorkspace:
             raise ValueError("To delete this candidate, confirm by typing the slug exactly")
         for model in (
             RecruiterMessage, PositionClaim, Submission, ApplicationAttempt, ApplicationPackage,
-            Application, ReadinessRecord, ReadinessSnapshot, Job, Fact, Document, AISuggestion,
-            AuditEvent,
+            Application, ReadinessRecord, ReadinessSnapshot, JobDocument, Job, Fact,
+            Document, AISuggestion, AuditEvent,
         ):  # fmt: skip
             self.session.execute(delete(model).where(model.candidate_id == self.candidate.id))
         self.session.execute(delete(Candidate).where(Candidate.id == self.candidate.id))
@@ -230,6 +231,37 @@ class CandidateWorkspace:
             self.audit("candidate", f"fact.{status}", fact)
         return fact
 
+    def start_fresh_extraction(self, source: str) -> int:
+        """Archive unconfirmed extraction rows; never remove confirmed or unrelated facts."""
+        count = 0
+        for fact in self.facts():
+            if fact.status == "unverified" and fact.source.startswith("resume:"):
+                fact.status = "rejected"
+                fact.verified_at = None
+                count += 1
+        self.audit(
+            "candidate",
+            "resume.fresh_extraction",
+            detail={"source": source[:200], "archived": count},
+        )
+        self.session.flush()
+        return count
+
+    def reclassify_fact(self, fact_id: int, content: FactContent) -> Fact:
+        """Move an extracted claim to the candidate-confirmed category chosen in review."""
+        old = self.get(Fact, fact_id)
+        new = self.add_fact(content, f"reclassified from {old.source}"[:200])
+        self.set_fact_status(old.id, "rejected")
+        self.set_fact_status(new.id, "verified")
+        self.audit(
+            "candidate",
+            "fact.reclassified",
+            new,
+            {"replaces": old.id, "before": old.kind, "after": content.kind},
+        )
+        self.session.flush()
+        return new
+
     def correct_fact(self, fact_id: int, content: FactContent) -> Fact:
         """The candidate replaces a fact with a true version, which is confirmed at once.
 
@@ -260,7 +292,8 @@ class CandidateWorkspace:
         groups = {
             "experience": "experience", "skill": "skills", "education": "education",
             "certification": "certifications", "industry": "industries", "answer": "answers",
-            "work_authorization": "work_authorization",
+            "work_authorization": "work_authorization", "accomplishment": "accomplishments",
+            "statement": "statements",
         }  # fmt: skip
         data: dict = dict(self.candidate.profile)
         for fact in self.facts():

@@ -84,6 +84,7 @@ deletion, and nothing is remembered.
 - The kit's documents can only be read after saving the kit.
 - Pages do not refresh by themselves while a run is working.
 - Phones and screen readers have not been tested.
+- The page Applications has become long, since the resume and the letter for a job are there as well.
 - Job sources and some rare settings still need the profile text, on an expert page.
 
 ### 7. Local or hosted

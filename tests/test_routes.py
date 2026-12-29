@@ -1,6 +1,7 @@
 """Routes: permission for one way of applying never covers another."""
 
 import pytest
+from pdfs import approve_letter
 
 import careerpilot.sites as sites
 from careerpilot.history import submissions
@@ -149,9 +150,13 @@ def test_the_email_is_only_a_draft(ws, invited):
     confirm_invitation(ws, invited.id, INVITATION)
     with pytest.raises(ValueError, match="Prepare the kit"):
         draft_email(ws, invited.id)
+    ws.add_document("resume", "alex.docx", b"the resume")
     prepare_kit(ws, invited.id)
     draft = draft_email(ws, invited.id)
     assert draft.to == "jobs@acme.example"
     assert "Director, Data Analytics" in draft.subject and "Alex Example" in draft.body
+    assert "skills" not in draft.body  # Claims only come from a letter the candidate approved.
+    letter = approve_letter(ws, invited.job)
+    assert draft_email(ws, invited.id).body == letter.details["text"]
     assert draft.attachments and not any(a.endswith(".zip") for a in draft.attachments)
     assert (invited.state, submissions(ws)) == ("shortlisted", [])

@@ -3,16 +3,24 @@
 from __future__ import annotations
 
 import hashlib
+import re
+import threading
 from datetime import datetime
 from typing import Literal
 
 from sqlalchemy import select
 
 from careerpilot.db import Application, ApplicationPackage, Document, Fact, Job
-from careerpilot.policy import FormReport
+from careerpilot.policy import FormField, FormReport
 from careerpilot.schemas import Model
 from careerpilot.sources.http import is_no_automation_url
+from careerpilot.versions import NAMES, usable_document
 from careerpilot.workspace import CandidateWorkspace, digest
+
+_PACKAGE_LOCK = threading.Lock()
+
+# After the name of a required document that the candidate has not approved.
+NOT_APPROVED = "(needs your approval)"
 
 
 class PackageDocument(Model):
@@ -71,6 +79,38 @@ def describe_document(
     )
 
 
+def upload_kind(label: str) -> str | None:
+    """Which document a form asks for."""
+    words = " ".join(re.findall(r"\w+", label.casefold()))
+    if "cover letter" in words:
+        return "cover_letter"
+    return "resume" if re.search(r"\b(resume|résumé|cv)\b", words) else None
+
+
+def accepts(item: FormField, filename: str) -> bool:
+    allowed = [a.strip().lower() for a in item.accept.split(",") if a.strip().startswith(".")]
+    return not allowed or filename.lower().endswith(tuple(allowed))
+
+
+def _document_problems(ws: CandidateWorkspace, content: PackageContent, job: Job) -> list[str]:
+    """Only documents the candidate approved for this job, in the version approved last."""
+    problems = []
+    for item in content.documents:
+        usable, name = usable_document(ws, item.kind, job), NAMES.get(item.kind, "document")
+        if usable is None:
+            problems.append(f"Your {name} for this application needs your approval")
+        elif usable.document.sha256 != item.sha256:
+            problems.append(f"A different {name} is to be used now")
+    included = {d.kind for d in content.documents}
+    for item in content.form.fields if content.form else ():
+        kind = upload_kind(item.label) if item.kind == "file" else None
+        if kind and kind not in included and (usable := usable_document(ws, kind, job)):
+            # A field for other types of files stays empty, or was reported when it was read.
+            if accepts(item, usable.document.filename):
+                problems.append(f"The {NAMES[kind]} you approved is not included yet")
+    return problems
+
+
 def application_url(job: Job) -> str | None:
     return job.apply_url or job.url
 
@@ -87,21 +127,22 @@ def latest_package(ws: CandidateWorkspace, application_id: int) -> ApplicationPa
 def save_package(
     ws: CandidateWorkspace, application: Application, content: PackageContent
 ) -> ApplicationPackage:
-    previous = latest_package(ws, application.id)
-    data = content.model_dump(mode="json")
-    if previous and not previous.authorized_at and previous.content_hash == digest(data):
-        return previous
-    package = ApplicationPackage(
-        candidate_id=ws.candidate.id,
-        application_id=application.id,
-        version=previous.version + 1 if previous else 1,
-        content=data,
-        content_hash=digest(data),
-    )
-    ws.session.add(package)
-    ws.session.flush()
-    ws.audit("agent", "package.prepared", package, {"version": package.version})
-    return package
+    with _PACKAGE_LOCK:
+        previous = latest_package(ws, application.id)
+        data = content.model_dump(mode="json")
+        if previous and not previous.authorized_at and previous.content_hash == digest(data):
+            return previous
+        package = ApplicationPackage(
+            candidate_id=ws.candidate.id,
+            application_id=application.id,
+            version=previous.version + 1 if previous else 1,
+            content=data,
+            content_hash=digest(data),
+        )
+        ws.session.add(package)
+        ws.session.flush()
+        ws.audit("agent", "package.prepared", package, {"version": package.version})
+        return package
 
 
 def build_content(
@@ -153,6 +194,7 @@ def package_problems(
         elif hashlib.sha256(path.read_bytes()).hexdigest() != item.sha256:
             problems.append(f"{item.filename} has changed")
 
+    problems += _document_problems(ws, content, job)
     verified = {
         str(id_): fingerprint
         for id_, fingerprint in ws.session.execute(

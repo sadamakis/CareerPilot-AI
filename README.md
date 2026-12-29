@@ -23,6 +23,7 @@ real employers, and has no password.
 ## Status
 
 **Phases A to G are approved. The installation (G7) is prepared, but not yet validated on a clean computer.**
+**G8, resumes and cover letters for one job, is built and waits for approval.**
 Also [outstanding](docs/DEVELOPMENT_PLAN.md#outstanding-validation): trials with beginners, protected backups for real
 data, sign-in before any sharing, and everything involving real recruitment websites.
 
@@ -32,6 +33,7 @@ data, sign-in before any sharing, and everything involving real recruitment webs
 | Application kits, history, duplicate warnings, messages | Use by beginners, and real resumes |
 | Backup and restore of fictional data | Backups of real data: not permitted until they are protected |
 | Automatic applications to simulated employers | Real job searches and real automatic applications |
+| Small changes to a resume for one job, and cover letters, with fictional documents | The same with real documents |
 
 For real jobs, CareerPilot prepares a complete kit, which you submit yourself and then confirm. It can also find jobs and
 apply by itself, with or without your approval of each application, but only at **simulated employers on your own computer**; see the

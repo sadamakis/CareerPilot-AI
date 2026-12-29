@@ -129,6 +129,10 @@ def test_incompatible_jobs_are_rejected(changes, blocker, example, facts, make_j
     assert result.recommendation == "reject"
     assert result.score <= 35
     assert any(b.startswith(blocker) for b in result.blockers)
+    assert result.professional_score is not None
+    assert result.eligibility_restrictions
+    effective = [d.effective_percent for d in result.dimensions if d.effective_percent is not None]
+    assert abs(sum(effective) - 100) < 0.02
 
 
 def test_missing_information_lowers_confidence_not_eligibility(example, facts, make_job):
@@ -148,6 +152,26 @@ def test_missing_mandatory_requirement_caps_the_score(example, facts, make_job):
     result = evaluate(job, example.profile(), facts, today=TODAY)
     assert result.score <= 72
     assert any("CPA" in g for g in result.gaps)
+
+
+def test_supplied_score_breakdown_normalizes_to_86_75():
+    components = [
+        ("title", 12, 1),
+        ("leadership", 15, 1),
+        ("seniority", 10, 1),
+        ("experience", 10, 1),
+        ("skills", 15, 0.95),
+        ("requirements", 16, 66 / 100),
+        ("compensation", 8, 1),
+        ("location", 6, 0),
+    ]
+    configured = sum(weight for _, weight, _ in components)
+    uncapped = sum(weight * score for _, weight, score in components)
+    professional = 100 * uncapped / configured
+    effective = [100 * weight / configured for _, weight, _ in components]
+    assert configured == 92
+    assert abs(professional - 86.75) < 0.01
+    assert abs(sum(effective) - 100) < 0.01
 
 
 def test_scoring_overrides_are_merged_and_validated():
