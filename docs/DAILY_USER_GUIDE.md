@@ -61,25 +61,34 @@ saved. For each one, open the page **Jobs**, tick the box at the left of its row
 **When searching is available:** if your administrator is allowed to connect CareerPilot, use **Search job websites** on the
 same page.
 
-## Discover jobs from configured employers
+## Discover jobs
 
-Discovery can read public Greenhouse and Lever job boards that you configure. It does not search every employer or submit
-applications. This feature has been tested only with fictional responses, not live employers.
+Broad discovery uses your existing target titles and other job preferences without configuring each employer.
+On **Jobs**, choose a **Broad-search country** and save it; a country is never inferred. Adzuna is currently
+blocked because its access has not been reviewed and authorized. Its coverage, licensing, and live behavior
+have not been verified. Offline mode also blocks discovery. Configuring a country does not authorize access.
+
+When an authorized broad source is available, clearly excluded jobs are filtered out and uncertain jobs are
+saved with verification reasons. Only new potentially relevant jobs with complete descriptions are automatically
+assessed. Adzuna supplies snippets, not complete descriptions, so its jobs wait for candidate review and a full
+description before assessment. The source link can be an aggregator redirect, not a verified employer posting.
+Discovery does not submit applications.
+
+Optionally, configure individual Greenhouse and Lever boards as supporting sources:
 
 1. Select your candidate and open **Jobs**, then **Configure employers**.
 2. Select **Add an employer**, enter its display name, choose **greenhouse**, **lever**, or **lever-eu**, and enter its
    board or site identifier (not the full web address). Use the identifier provided by the employer or administrator.
 3. Check **Enabled for discovery** and click **Save employer**. To stop searching an employer later, select it in the
    same list, clear the checkbox, and save. Adding or enabling an employer does not contact it.
-4. CareerPilot starts offline. Only if the computer owner and any applicable IT policy authorize network access, ask
-   the administrator to configure an appropriate mode as described in [Execution mode](CONFIGURATION.md#execution-mode).
-   While offline, the button is disabled and existing jobs remain available.
-5. Click **Discover jobs now** once. Wait for the result: it lists retrieved, new, skipped, invalid, updated, and failed counts.
-   One employer's failure does not stop the others. Check its identifier or try again later if a source fails.
+4. CareerPilot starts offline. The discovery button is disabled while offline; existing jobs remain available.
+   External discovery requires separate IT and source authorization.
+5. Click **Discover jobs now** once. The result reports sources, retrieved, excluded, newly saved, preserved, invalid,
+   verification, and failure counts. One source's failure does not stop the others; partial failed fetches are not saved.
 6. By default, CareerPilot automatically assesses up to 25 newly saved jobs that have complete descriptions. The summary
    reports how many were assessed, are waiting, have incomplete descriptions, or could not be assessed. It processes them
    in discovery order, not in order of suitability. Jobs beyond the limit remain saved.
-7. Select a job in the table to read its description and open its original posting. To assess a waiting job, click
+7. Select a job in the table to read its description and open its source link. To assess a waiting job, click
    **Assess job**; if the description is incomplete, provide it first. To update an existing assessment, click
    **Recalculate match**.
 
@@ -228,20 +237,35 @@ A kit is everything you need to fill in the employer's form.
 
 ![An application kit with answers and the option to save it](images/application-kit.png)
 
-3. Open **Answers** and read each one.
-4. If you see **Only you can answer these**, CareerPilot has no confirmed answer. Add it on the page **My answers**,
-   come back and click **Prepare the kit again**, or simply answer on the form.
-5. Open **Save the kit as a file**, read the warnings, tick **I have read this** and click **Save to my data
-   folder**. A line starting with `C:\` shows where the file is.
-6. Click in that line and copy it. Open File Explorer, paste it into the address bar at the top and press
+3. Open **Copy-ready professional and application information**. Review the structured employment,
+   education, qualifications, skills, and approved answers. In **My facts**, you can add or correct job
+   employment status when known, responsibilities, leadership experience, technologies, methodologies,
+   and accomplishments. This information is not submitted by CareerPilot.
+4. Open **Answers** and read each answer. The internal review shows supporting My Facts IDs. Use those IDs
+   to find the facts on **My facts**; an ID does not approve an answer.
+5. If you see **Only you can answer these**, add a confirmed answer on **My answers**, prepare the kit
+   again, or answer the employer yourself. Unsupported or ambiguous questions stay unanswered.
+6. Check the question-source label: it says whether questions were previously inspected, published only,
+   or are uninspected and unknown. A generic kit may be incomplete; it does not establish that the
+   employer's application is complete. Do not upload the kit as a substitute for the employer's form.
+7. Open **Save the kit as a file**, read the warnings, review the information and tick **I reviewed this
+   information and approve this kit for my manual use**. Click **Save to my data folder**. A line starting
+   with `C:\` shows where the file is.
+8. Click in that line and copy it. Open File Explorer, paste it into the address bar at the top and press
    **Enter**.
 
-Inside are your resume, your cover letter if you approved one, and a page called `Application` with your answers.
+Inside are your separately approved resume, your cover letter if you approved one, and a page called
+`Application` with copy-ready information and answers. Internal My Facts IDs are not included.
 
 - The resume is the version you approved for this job, otherwise your original from the page **My resume**.
 - If you change the letter in Word afterwards, CareerPilot does not know about it. It is better to change it on the page.
-- Sensitive answers, such as salary or work rights, are left out of the file unless you tick **Include optional
-  sensitive answers**.
+- Other sensitive candidate information and optional sensitive answers, such as salary or work rights,
+  are left out unless you tick **Include other sensitive candidate information and optional sensitive
+  answers**. Required sensitive answers are included unless you also tick **Also leave out sensitive
+  answers the form requires**. Demographic answers are always excluded unless you separately tick
+  **Include my explicitly saved demographic disclosures**. CareerPilot never infers demographic answers
+  or uses them for job matching/scoring. Automatic form completion does not include them.
+- Approval of a kit is only for manual use; it does not authorize CareerPilot to submit an application.
 - The file is not protected by a password. Do not send it to anyone.
 
 ## Apply, and say what happened

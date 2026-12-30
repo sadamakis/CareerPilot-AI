@@ -8,25 +8,55 @@ from pathlib import Path
 import pytest
 from pdfs import approve_general_resume, approve_letter
 
-from careerpilot.answers import is_sensitive
+from careerpilot.answers import Answer, is_demographic, is_sensitive
+from careerpilot.approvals import MISSING, approval_problem
 from careerpilot.automation.demo import demo_profile, give_resume
+from careerpilot.automation.forms import plan_answers
 from careerpilot.cli import main
 from careerpilot.db import AuditEvent, ReadinessRecord, utcnow
 from careerpilot.history import record_external, submissions
-from careerpilot.kit import ExportNotConfirmed, export_kit, prepare_kit, read_kit
-from careerpilot.packages import content_of, latest_package, package_problems
+from careerpilot.kit import (
+    QUESTION_SOURCES,
+    ExportNotConfirmed,
+    approved_kit_information,
+    export_kit,
+    prepare_kit,
+    read_kit,
+)
+from careerpilot.packages import (
+    PackageAnswer,
+    PackageDeclaration,
+    content_of,
+    latest_package,
+    package_problems,
+)
 from careerpilot.policy import FormField, FormReport
 from careerpilot.readiness import refresh
-from careerpilot.schemas import ApplicationAnswer, Skill
+from careerpilot.resume import profile_from_yaml, profile_to_yaml
+from careerpilot.schemas import (
+    Accomplishment,
+    ApplicationAnswer,
+    Certification,
+    Education,
+    Experience,
+    ProfessionalDevelopment,
+    ProfessionalMembership,
+    ProfileFile,
+    Project,
+    Publication,
+    SalaryExpectation,
+    Skill,
+    WorkAuthorization,
+)
 from careerpilot.services import evaluate_jobs
 from careerpilot.settings import Settings
 from careerpilot.sources.feeds import greenhouse_form
 from careerpilot.versions import choose_resume
 from careerpilot.workflow import CANDIDATE, move, prepare_package, request_authorization, shortlist
-from careerpilot.workspace import CandidateWorkspace
+from careerpilot.workspace import CandidateWorkspace, NotFound
 
 RAW = json.loads((Path(__file__).parent / "fixtures" / "greenhouse_form.json").read_text("utf-8"))
-GENDER = {"name": "g", "label": "Gender", "kind": "text"}
+GENDER = {"name": "g", "label": "Gender", "kind": "text", "required": True}
 
 
 @pytest.fixture
@@ -126,9 +156,355 @@ def test_only_confirmed_facts_are_used(me, application):
 def test_unknown_questions_are_not_hidden(me, application):
     kit = kit_of(me, application)
     assert kit.source == "none"
+    assert "uninspected and unknown" in QUESTION_SOURCES[kit.source]
     answers = {q.question: q.answer for q in kit.questions}
     assert answers["Email"] == "morgan.demo@example.com"
     assert answers["Notice period"] == "Two weeks"
+    _, page = export(me, application)
+    assert "does not establish that the employer's application is complete" in page
+
+
+def test_application_review_keeps_provenance_out_of_export(me, application):
+    kit = kit_of(me, application)
+    contact = next(f for f in me.facts("verified") if f.kind == "contact")
+    email = next(q for q in kit.questions if q.question == "Email")
+    assert email.fact_ids == (contact.id,)
+
+    _, page = export(me, application)
+    assert "Supporting My Facts IDs" not in page
+    assert "fact_ids" not in page
+    assert f"Supporting My Facts IDs: {contact.id}" not in page
+
+
+def test_copy_ready_information_is_complete_confirmed_and_candidate_scoped(
+    me, application, session
+):
+    earlier = me.confirm_fact(
+        Experience(
+            title="Analyst", company="Fictional Lighthouse", start="2020-01",
+            responsibilities=["Reviewed fictional records."],
+            technologies=["Python"],
+        )
+    )
+    me.confirm_fact(
+        Experience(
+            title="Director", company="Fictional Lighthouse", start="2023-01",
+            leadership=["Mentored four fictional analysts."],
+            technologies=["SQL"],
+            methodologies=["Peer review"],
+        )
+    )
+    company_accomplishment = me.confirm_fact(
+        Accomplishment(
+            text="Improved fictional reporting accuracy by 12 percent.",
+            company="Fictional Lighthouse",
+        )
+    )
+    me.confirm_fact(
+        Education(
+            level="master", field="Fictional Data Science", institution="Northglass University",
+            completion_year=2022,
+        )
+    )
+    me.confirm_fact(Certification(name="Fictional Data Credential"))
+    me.confirm_fact(ProfessionalDevelopment(course_title="Fictional Mapping Methods"))
+    me.confirm_fact(Publication(title="Fictional Lantern Review"))
+    me.confirm_fact(Publication(title="Fictional Harbor Methods"))
+    me.confirm_fact(Project(name="Fictional Tide Map", technologies=["GIS"]))
+    me.confirm_fact(ProfessionalMembership(name="Fictional Cartography Society"))
+    me.confirm_fact(
+        WorkAuthorization(
+            country="United States", authorized=True, needs_sponsorship=False
+        )
+    )
+    me.confirm_fact(SalaryExpectation(amount=120000, currency="USD", period="year"))
+    me.confirm_fact(
+        ApplicationAnswer(
+            question="Why do you want to work for Fictional Employer?",
+            answer="I value its fictional research program.",
+            employers=["Fictional Employer"],
+            countries=["United States"],
+        )
+    )
+    unconfirmed = me.add_fact(
+        Project(name="Unconfirmed Fictional Project", description="Not verified."),
+        "test",
+    )
+    other = CandidateWorkspace.import_profile(
+        session,
+        ProfileFile(slug="other-fictional-kit-candidate", name="Other Fictional Candidate"),
+        me.settings,
+        confirm_facts=True,
+    )
+    other_fact = other.confirm_fact(Skill(name="Other candidate's fictional skill"))
+
+    kit = kit_of(me, application)
+    info = kit.information
+    labels = [item.label for item in info]
+    all_ids = {fact_id for item in info for fact_id in item.fact_ids}
+
+    assert any(item.label == "Director — Fictional Lighthouse" for item in info)
+    role = next(item for item in info if item.label == "Director — Fictional Lighthouse")
+    assert "Leadership experience: Mentored four fictional analysts." in role.value
+    assert "Technologies: SQL" in role.value
+    assert "Methodologies: Peer review" in role.value
+    assert "Northglass University" in "\n".join(item.value for item in info)
+    assert "Fictional Data Credential" in labels
+    assert "Fictional Mapping Methods" in labels
+    assert labels.count("Fictional Lantern Review") == 1
+    assert labels.count("Fictional Harbor Methods") == 1
+    ambiguous = next(item for item in info if item.fact_ids == [company_accomplishment.id])
+    assert ambiguous.needs_review and "role not identified" in ambiguous.label
+    assert earlier.id not in ambiguous.fact_ids
+    assert unconfirmed.id not in all_ids and other_fact.id not in all_ids
+    assert any(
+        item.applicability == ["Employer: Fictional Employer", "Country: United States"]
+        for item in info
+    )
+    assert {fact.id for fact in me.facts("verified")} >= all_ids
+
+
+def test_kit_includes_four_employment_records_and_three_degrees(me, application):
+    roles = [
+        me.confirm_fact(
+            Experience(
+                title=f"Fictional Role {n}", company=f"Fictional Employer {n}", start=f"20{n:02}-01",
+                responsibilities=[f"Fictional responsibility {n}"],
+            )
+        )
+        for n in range(10, 14)
+    ]
+    degrees = [
+        me.confirm_fact(
+            Education(level=level, institution=f"Fictional University {n}", completion_year=2000 + n)
+        )
+        for n, level in enumerate(("bachelor", "master", "doctorate"), start=1)
+    ]
+
+    information = kit_of(me, application).information
+    for role in roles:
+        item = next(item for item in information if item.fact_ids == [role.id])
+        assert role.content["company"] in item.label
+        assert role.content["title"] in item.label
+        assert role.content["responsibilities"][0] in item.value
+    for degree in degrees:
+        item = next(item for item in information if item.fact_ids == [degree.id])
+        assert degree.content["institution"] in item.value
+        assert str(degree.content["completion_year"]) in item.value
+
+
+def test_fact_changes_make_the_application_kit_stale_without_changing_history(me, application):
+    role = me.confirm_fact(
+        Experience(
+            title="Research Lead", company="Fictional Shoreline Group", start="2021-01",
+            responsibilities=["Reviewed fictional records."],
+        )
+    )
+    kit = kit_of(me, application)
+    state = application.state
+    assessment = dict(application.job.evaluation.result)
+    history = submissions(me)
+
+    me.correct_fact(
+        role.id,
+        Experience(
+            title="Research Lead", company="Fictional Shoreline Group", start="2021-01",
+            responsibilities=["Reviewed corrected fictional records."],
+        ),
+    )
+
+    problems = package_problems(me, kit.package, application.job)
+    assert "Your confirmed candidate information has changed" in problems
+    assert "Your confirmed candidate information has changed" in read_kit(
+        me, application.id
+    ).outdated
+    assert (application.state, application.job.evaluation.result, submissions(me)) == (
+        state,
+        assessment,
+        history,
+    )
+
+    renewed = kit_of(me, application)
+    assert renewed.package.version == kit.package.version + 1
+    assert any(
+        "Reviewed corrected fictional records." in item.value
+        for item in renewed.information
+    )
+
+
+def test_demographic_information_is_not_profile_exported_or_included_without_opt_in(
+    me, application, session
+):
+    gender = next(f for f in me.facts("verified") if f.kind == "answer" and f.content["question"] == "Gender")
+    assert is_demographic(gender.content["question"])
+
+    kit_of(me, application)
+    _, default_page = export(me, application)
+    _, other_sensitive_page = export(me, application, include_optional=True)
+    _, included_page = export(me, application, include_demographic=True)
+    assert "Prefer not to say" not in default_page
+    assert "Prefer not to say" not in other_sensitive_page
+    assert "Prefer not to say" in included_page
+    assert "Supporting My Facts IDs" not in included_page
+    assert "fact_ids" not in included_page
+
+    profile_text = profile_to_yaml(me.profile_file())
+    assert "Prefer not to say" not in profile_text
+    CandidateWorkspace.import_profile(
+        session,
+        profile_from_yaml(profile_text),
+        me.settings,
+        complete=True,
+    )
+    assert any(f.id == gender.id and f.status == "verified" for f in me.facts())
+    assert read_kit(me, application.id).outdated == []
+
+
+def test_demographic_topic_protects_answer_even_when_question_is_generic(me, application, session):
+    fact = me.confirm_fact(
+        ApplicationAnswer(
+            question="Disclosure choice", topic="Demographic survey",
+            answer="Fictional protected response",
+        )
+    )
+    publish(me, application, form({"name": "d", "label": "Disclosure choice", "kind": "text"}))
+    kit = kit_of(me, application)
+    item = next(item for item in kit.information if fact.id in item.fact_ids)
+    answer = next(q for q in kit.questions if q.question == "Disclosure choice")
+
+    assert item.demographic and item.sensitive and answer.demographic and answer.sensitive
+    profile_text = profile_to_yaml(me.profile_file())
+    assert "Fictional protected response" not in profile_text
+    CandidateWorkspace.import_profile(session, profile_from_yaml(profile_text), me.settings, complete=True)
+    assert any(saved.id == fact.id and saved.status == "verified" for saved in me.facts())
+    assert "Fictional protected response" not in export(me, application, include_optional=True)[1]
+    assert "Fictional protected response" in export(me, application, include_demographic=True)[1]
+
+
+def test_automatic_planning_excludes_saved_and_interpreted_demographics(me):
+    protected = me.confirm_fact(
+        ApplicationAnswer(
+            question="Disclosure choice", topic="Demographic survey", answer="Fictional response"
+        )
+    )
+    me.confirm_fact(
+        ApplicationAnswer(
+            question="I consent to disclosure", topic="Demographic survey", answer="Yes"
+        )
+    )
+    fields = form(
+        GENDER,
+        {"name": "d", "label": "Disclosure choice", "kind": "text", "required": True},
+        {"name": "i", "label": "Other question", "kind": "text", "required": True},
+        {"name": "e", "label": "Email", "kind": "text", "required": True},
+        {"name": "c", "label": "I consent to disclose my race", "kind": "checkbox",
+         "required": True},
+        {"name": "d2", "label": "I consent to disclosure", "kind": "checkbox", "required": True},
+    )
+    interpreted = []
+
+    def interpret(item):
+        interpreted.append(item.label)
+        return Answer(("Fictional response",), (protected.id,), source="ai")
+
+    plan = plan_answers(fields, me.facts("verified"), interpret=interpret)
+    assert [answer.question for answer in plan.answers] == ["Email"]
+    assert set(plan.form.unanswered_questions) == {
+        "Gender", "Disclosure choice", "Other question", "I consent to disclose my race",
+        "I consent to disclosure",
+    }
+    assert plan.declarations == []
+    assert interpreted == ["Other question"]
+    manual = plan_answers(fields, me.facts("verified"), manual_kit=True)
+    assert {answer.question for answer in manual.answers} >= {"Gender", "Disclosure choice"}
+
+
+def test_preexisting_demographic_package_is_blocked_for_automation(me, application):
+    gender = next(
+        f for f in me.facts("verified") if f.kind == "answer" and f.content["question"] == "Gender"
+    )
+    package = prepare_package(
+        me, application.id, documents=[],
+        answers=[PackageAnswer(field="g", question="Gender", answer="Prefer not to say",
+                               fact_ids=[gender.id])],
+        form=form(GENDER), inspected=True,
+    )
+    assert "Demographic answers are not authorized for automatic completion" in package_problems(
+        me, package, application.job
+    )
+    assert "Demographic answers are not authorized for automatic completion" not in package_problems(
+        me, package, application.job, by_person=True
+    )
+    declaration = "I consent to disclose my race"
+    package = prepare_package(
+        me, application.id, documents=[], answers=[],
+        declarations=[PackageDeclaration(field="c", text=declaration)],
+        form=form(declarations=[declaration]), inspected=True,
+    )
+    assert "Demographic answers are not authorized for automatic completion" in package_problems(
+        me, package, application.job
+    )
+
+
+def test_manual_kit_approval_is_scoped_filtered_and_stale_safe(me, application, session):
+    role = me.confirm_fact(
+        Experience(
+            title="Fictional Lead", company="Fictional Harbor", start="2021-01",
+            employment_status="Contract",
+        )
+    )
+    publish(me, application, form(GENDER))
+    kit = kit_of(me, application)
+    assert approved_kit_information(me, application.id) is None
+
+    export(me, application)
+    approved = approved_kit_information(me, application.id)
+    assert approved is not None
+    assert approved.package_hash == kit.package.content_hash
+    role_info = next(item for item in approved.information if item.fact_ids == [role.id])
+    assert role_info.value.count("Employment status: Contract") == 1
+    assert "Employment status" not in role_info.not_recorded
+    assert not any(item.demographic for item in approved.information)
+    assert not any(item.demographic for item in approved.answers)
+    assert "Gender" in approved.missing
+    assert approval_problem(me, application, application.job, kit.package) == MISSING
+
+    other = CandidateWorkspace.import_profile(
+        session, ProfileFile(slug="another-fictional", name="Another Fictional"), me.settings
+    )
+    with pytest.raises(NotFound):
+        approved_kit_information(other, application.id)
+    export(me, application, include_demographic=True)
+    approved = approved_kit_information(me, application.id)
+    assert approved is not None
+    assert any(item.demographic for item in approved.information)
+    assert any(item.demographic for item in approved.answers)
+    export(me, application)
+    approved = approved_kit_information(me, application.id)
+    assert approved is not None and not any(item.demographic for item in approved.information)
+    publish(
+        me, application,
+        form(GENDER, {"name": "new", "label": "New required question", "kind": "text",
+                      "required": True}),
+    )
+    assert approved_kit_information(me, application.id) is None
+    kit_of(me, application)
+    export(me, application)
+    me.correct_fact(
+        role.id,
+        Experience(title="Fictional Lead", company="Fictional Harbor", start="2021-01",
+                   employment_status="Full-time"),
+    )
+    assert approved_kit_information(me, application.id) is None
+
+
+def test_company_accomplishment_without_a_matching_role_keeps_its_employer(me, application):
+    fact = me.confirm_fact(
+        Accomplishment(text="Improved fictional reporting.", company="Fictional Unlisted Employer")
+    )
+    item = next(item for item in kit_of(me, application).information if fact.id in item.fact_ids)
+    assert "Fictional Unlisted Employer" in item.label
+    assert item.needs_review
 
 
 def test_an_approved_letter_renews_the_kit(me, application):
@@ -269,11 +645,12 @@ def sensitive(me, application):
     ("options", "gender", "work"),
     [
         ({}, False, True),
-        ({"include_optional": True}, True, True),
+        ({"include_optional": True}, False, True),
+        ({"include_demographic": True}, True, True),
         ({"leave_out_required": True}, False, False),
     ],
 )
-def test_optional_sensitive_answers_are_left_out_unless_included(
+def test_demographic_answers_require_separate_explicit_inclusion(
     me, sensitive, options, gender, work
 ):
     _, page = export(me, sensitive, **options)
@@ -433,6 +810,9 @@ def test_kit_and_handoff_from_the_command_line(me, application, settings, monkey
 
     code, text = cli("kit", job)
     assert code == 0 and "Nothing has been submitted" in text
+    assert "Prefer not to say" not in text
+    code, text = cli("kit", job, "--include-demographic")
+    assert code == 0 and "Prefer not to say" in text
     code, text = cli("kit", job, "--export")
     assert code == 1 and "left out: Gender" in text and "--confirm 1" in text
     assert not list(settings.data_dir.rglob("*.zip"))

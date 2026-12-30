@@ -270,7 +270,10 @@ def prepare_package(
     declarations: list[PackageDeclaration] | None = None,
     inspected: bool = False,
 ) -> ApplicationPackage:
-    """Freeze what will be sent. A new version always needs a new authorization.
+    """Freeze application materials and review-only information.
+
+    Candidate information is never included in the submission payload. A new version always needs
+    a new authorization.
 
     `inspected` states that these answers were tried in the real form. Without it, the package can
     only become a kit for the candidate, which may also be renewed while they are dealing with it.

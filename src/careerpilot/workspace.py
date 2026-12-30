@@ -17,6 +17,7 @@ from pathlib import Path
 from sqlalchemy import Select, delete, select
 from sqlalchemy.orm import Session, joinedload
 
+from careerpilot.answers import is_demographic_answer
 from careerpilot.db import (
     AISuggestion,
     Application,
@@ -116,6 +117,8 @@ class CandidateWorkspace:
         for fact in ws.facts():
             dropped = fact.source == PROFILE_FILE_SOURCE or fact.kind in replaced
             dropped |= complete and fact.status != "rejected"
+            if fact.kind == "answer" and is_demographic_answer(fact.content):
+                dropped = False
             if dropped and fact.fingerprint not in keep:
                 session.delete(fact)
         session.flush()
@@ -294,12 +297,15 @@ class CandidateWorkspace:
             "certification": "certifications", "industry": "industries", "answer": "answers",
             "professional_development": "professional_development",
             "publication": "publications", "professional_link": "professional_links",
+            "professional_membership": "professional_memberships", "project": "projects",
             "needs_classification": "needs_classification",
             "work_authorization": "work_authorization", "accomplishment": "accomplishments",
             "statement": "statements",
         }  # fmt: skip
         data: dict = dict(self.candidate.profile)
         for fact in self.facts():
+            if fact.kind == "answer" and is_demographic_answer(fact.content):
+                continue
             if fact.status != "rejected" and fact.kind in groups:
                 data.setdefault(groups[fact.kind], []).append(fact.content)
             elif fact.status != "rejected" and fact.kind != "contact":

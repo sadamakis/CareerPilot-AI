@@ -1,4 +1,4 @@
-"""Application packages: exactly what will be sent, frozen before anyone approves it."""
+"""Frozen application materials and review-only candidate information."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from typing import Literal
 
 from sqlalchemy import select
 
+from careerpilot.answers import is_demographic, is_demographic_answer, is_sensitive, plain_words
 from careerpilot.db import Application, ApplicationPackage, Document, Fact, Job
 from careerpilot.policy import FormField, FormReport
 from careerpilot.schemas import Model
@@ -52,18 +53,222 @@ class PackageDeclaration(Model):
     text: str
 
 
+class ApplicationInformationItem(Model):
+    section: str
+    label: str
+    value: str
+    fact_ids: list[int]
+    applicability: list[str] = []
+    sensitive: bool = False
+    demographic: bool = False
+    needs_review: bool = False
+    not_recorded: list[str] = []
+
+
 class PackageContent(Model):
     application_url: str | None
     documents: list[PackageDocument]
     answers: list[PackageAnswer]
     declarations: list[PackageDeclaration] = []
     form: FormReport | None
+    # Review-only candidate information. It is not sent by the application workflow.
+    candidate_information: list[ApplicationInformationItem] | None = None
     # Fact ID -> fingerprint. An ID alone is not enough: SQLite can reuse a deleted row's ID.
     facts: dict[str, str] = {}
     # "inspected": a browser read the real form and tried these answers in it.
     # "published": prepared from known questions only, which is enough for the candidate but never
     # for submitting automatically. Packages from before this was recorded count as published.
     provenance: Literal["published", "inspected"] = "published"
+
+
+_INFORMATION_SECTIONS = {
+    "contact": "Contact",
+    "residence": "Residence",
+    "experience": "Employment history",
+    "skill": "Skills",
+    "education": "Education",
+    "certification": "Certifications",
+    "professional_development": "Professional development",
+    "publication": "Publications",
+    "professional_link": "Professional links",
+    "professional_membership": "Professional memberships",
+    "project": "Projects",
+    "needs_classification": "Unclassified information",
+    "industry": "Industry experience",
+    "accomplishment": "Accomplishments",
+    "statement": "Approved statements",
+    "answer": "Approved application answers",
+    "work_authorization": "Work authorization",
+    "employer_record": "Employment history",
+    "availability": "Availability",
+    "salary_expectation": "Compensation expectations",
+}
+_INFORMATION_LABELS = {
+    "authorized": "Work authorization",
+    "needs_sponsorship": "Sponsorship",
+    "people_managed": "People managed",
+    "start": "Start date",
+    "end": "End date",
+    "start_year": "Start year",
+    "completion_year": "Completion year",
+    "end_year": "End year",
+    "course_title": "Course",
+    "publication_name": "Publisher",
+    "certificate_status": "Certificate status",
+    "earliest_start": "Earliest start",
+    "notice_period": "Notice period",
+    "amount": "Amount",
+    "currency": "Currency",
+    "period": "Period",
+    "answer": "Answer",
+}
+
+
+def _information_value(value: object) -> str:
+    if isinstance(value, bool):
+        return "Yes" if value else "No"
+    if isinstance(value, list):
+        return "; ".join(map(str, value))
+    return str(value)
+
+
+def _candidate_information(facts: list[Fact]) -> list[ApplicationInformationItem]:
+    """Make an ordered, candidate-facing snapshot from verified facts only."""
+    experiences = [f for f in facts if f.kind == "experience"]
+    company_roles: dict[str, list[Fact]] = {}
+    for role in experiences:
+        company_roles.setdefault(role.content["company"].casefold(), []).append(role)
+
+    items = []
+    for fact in facts:
+        content = fact.content
+        kind = fact.kind
+        section = _INFORMATION_SECTIONS.get(kind)
+        if section is None:
+            continue
+        if kind == "experience":
+            title = f"{content['title']} — {content['company']}"
+            end = content.get("end")
+            value = [f"Dates: {content['start']} – {end or 'Present'}"]
+            if content.get("people_managed") is not None:
+                value.append(f"People managed: {content['people_managed']}")
+            for label, key in (
+                ("Employment status", "employment_status"),
+                ("Responsibilities", "responsibilities"),
+                ("Leadership experience", "leadership"),
+                ("Fields of work", "domains"),
+                ("Technologies", "technologies"),
+                ("Methodologies", "methodologies"),
+                ("Accomplishments", "highlights"),
+            ):
+                if content.get(key):
+                    value.append(f"{label}: {_information_value(content[key])}")
+            related = [
+                f
+                for f in facts
+                if f.kind == "accomplishment"
+                and (f.content.get("company") or "").casefold()
+                == content["company"].casefold()
+                and len(company_roles.get(content["company"].casefold(), [])) == 1
+            ]
+            value.extend(f"Accomplishment: {f.content['text']}" for f in related)
+            not_recorded = [
+                label
+                for label, key in (
+                    ("Employment status", "employment_status"),
+                    ("Responsibilities", "responsibilities"),
+                    ("Leadership experience", "leadership"),
+                    ("Technologies", "technologies"),
+                    ("Methodologies", "methodologies"),
+                    ("Accomplishments", "highlights"),
+                )
+                if not content.get(key) and not (key == "highlights" and related)
+            ]
+            items.append(
+                ApplicationInformationItem(
+                    section=section,
+                    label=title,
+                    value="\n".join(value),
+                    fact_ids=[fact.id, *(f.id for f in related)],
+                    not_recorded=not_recorded,
+                )
+            )
+            continue
+        if kind == "accomplishment":
+            company = content.get("company")
+            role_count = len(company_roles.get((company or "").casefold(), []))
+            if company and role_count == 1:
+                continue
+            ambiguous = bool(company)
+            items.append(
+                ApplicationInformationItem(
+                    section=section,
+                    label=(
+                        f"Company-level accomplishment; role not identified ({company})"
+                        if ambiguous else "Unassigned accomplishment"
+                    ),
+                    value=content["text"],
+                    fact_ids=[fact.id],
+                    needs_review=ambiguous,
+                )
+            )
+            continue
+
+        if kind == "answer":
+            label = content.get("question") or content.get("topic") or "Approved answer"
+            applicability = [
+                *(f"Employer: {name}" for name in content.get("employers") or []),
+                *(f"Country: {name}" for name in content.get("countries") or []),
+            ]
+            items.append(
+                ApplicationInformationItem(
+                    section=section,
+                    label=label,
+                    value=content["answer"],
+                    fact_ids=[fact.id],
+                    applicability=applicability,
+                    sensitive=is_sensitive(f"{label} {content.get('topic') or ''}"),
+                    demographic=is_demographic_answer(content),
+                )
+            )
+            continue
+
+        title_key = next(
+            (
+                key
+                for key in ("name", "title", "course_title", "label", "country")
+                if content.get(key)
+            ),
+            None,
+        )
+        label = str(content[title_key]) if title_key else section
+        if kind == "work_authorization":
+            value = (
+                f"Authorized to work: {_information_value(content['authorized'])}\n"
+                f"Needs sponsorship: {_information_value(content['needs_sponsorship'])}"
+            )
+        else:
+            details = [
+                f"{_INFORMATION_LABELS.get(key, key.replace('_', ' ').capitalize())}: "
+                f"{_information_value(value)}"
+                for key, value in content.items()
+                if key not in {"kind", title_key} and value not in (None, "", [])
+            ]
+            value = "\n".join(details) if details else label
+        items.append(
+            ApplicationInformationItem(
+                section=section,
+                label=label,
+                value=value,
+                fact_ids=[fact.id],
+                sensitive=(
+                    is_sensitive(section + " " + label)
+                    or any(is_sensitive(key.replace("_", " ")) for key in content if key != "kind")
+                ),
+                needs_review=kind == "needs_classification",
+            )
+        )
+    return items
 
 
 def describe_document(
@@ -157,14 +362,17 @@ def build_content(
 ) -> PackageContent:
     for item in documents:
         ws.get(Document, item.document_id)  # Must belong to this candidate.
+    verified = ws.facts("verified")
     cited = {i for item in (*documents, *answers) for i in item.fact_ids}
+    cited.update(f.id for f in verified)
     return PackageContent(
         application_url=application_url(ws.get(Job, application.job_id)),
         documents=documents,
         answers=answers,
         declarations=declarations,
         form=form,
-        facts={str(f.id): f.fingerprint for f in ws.facts() if f.id in cited},
+        candidate_information=_candidate_information(verified),
+        facts={str(f.id): f.fingerprint for f in verified if f.id in cited},
         provenance="inspected" if inspected and form is not None else "published",
     )
 
@@ -203,6 +411,34 @@ def package_problems(
             )
         )
     }
+    if not by_person:
+        demographics = [
+            fact for fact in ws.facts("verified")
+            if fact.kind == "answer" and is_demographic_answer(fact.content)
+        ]
+        demographic_ids = {fact.id for fact in demographics}
+        demographic_questions = {
+            plain_words(fact.content["question"])
+            for fact in demographics if fact.content.get("question")
+        }
+        if any(
+            is_demographic(answer.question)
+            or plain_words(answer.question) in demographic_questions
+            or demographic_ids.intersection(answer.fact_ids)
+            for answer in content.answers
+        ) or any(
+            is_demographic(declaration.text)
+            or plain_words(declaration.text) in demographic_questions
+            for declaration in content.declarations
+        ):
+            problems.append("Demographic answers are not authorized for automatic completion")
+    if content.candidate_information is not None and set(content.facts) != set(verified):
+        problems.append("Your confirmed candidate information has changed")
+    elif content.candidate_information is not None and any(
+        verified.get(fact_id) != fingerprint
+        for fact_id, fingerprint in content.facts.items()
+    ):
+        problems.append("Your confirmed candidate information has changed")
 
     def confirmed(fact_ids: list[int]) -> bool:
         return all(

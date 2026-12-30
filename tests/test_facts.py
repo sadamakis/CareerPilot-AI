@@ -33,6 +33,15 @@ ONE_OF_EACH = [
     {"kind": "professional_development", "course_title": "Example Course"},
     {"kind": "publication", "title": "Example Publication"},
     {"kind": "professional_link", "label": "GitHub", "url": "https://github.com/example"},
+    {
+        "kind": "professional_membership",
+        "name": "Example Professional Society",
+    },
+    {
+        "kind": "project",
+        "name": "Example Project",
+        "description": "A fictional project.",
+    },
     {"kind": "needs_classification", "text": "Example ambiguous entry"},
     {"kind": "industry", "name": "retail"},
     {"kind": "residence", "city": "Tampa", "country": "United States"},
@@ -98,9 +107,14 @@ def test_a_correction_ends_applications_that_used_the_fact(ws, authorize, applic
     approve(ws, application.id, 1)
     job, package = ws.jobs()[0], latest_package(ws, application.id)
     ws.correct_fact(one(ws, "skill").id, Skill(name="Something else"))
-    assert package_problems(ws, package, job) == []  # Not used in this application.
+    # Comprehensive application information is included in the frozen package.
+    assert "Your confirmed candidate information has changed" in package_problems(
+        ws, package, job
+    )
     ws.correct_fact(fact.id, ContactDetails(name="Alex Example", email="new@example.com"))
-    assert "not supported by confirmed facts" in package_problems(ws, package, job)[0]
+    assert any("not supported by confirmed facts" in problem for problem in package_problems(
+        ws, package, job
+    ))
     assert approval_problem(ws, application, job, package) is None  # The package check stops it.
     assert "exception" == request_state(ws, application)
 

@@ -157,6 +157,19 @@ def test_contact_details_and_salary_are_never_shown(me):
     assert "Head of Analytics" in sent
 
 
+def test_demographic_answers_are_never_shown_to_the_interpreter(me):
+    protected = me.confirm_fact(
+        ApplicationAnswer(
+            question="Disclosure choice", topic="Demographic survey",
+            answer="Fictional protected response",
+        )
+    )
+    provider = Scripted({"confidence": 0})
+    match_question(me, provider, question("Anything?"), me.facts("verified"), US)
+    assert describe_fact(protected) is None
+    assert "Fictional protected response" not in json.dumps(provider.calls)
+
+
 # --- Matching ---
 
 

@@ -16,7 +16,14 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Frame, Locator, Page
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
-from careerpilot.answers import Answer, JobContext, find_answer, plain_words
+from careerpilot.answers import (
+    Answer,
+    JobContext,
+    find_answer,
+    is_demographic,
+    is_demographic_answer,
+    plain_words,
+)
 from careerpilot.db import Document, Fact
 from careerpilot.packages import (
     PackageAnswer,
@@ -284,12 +291,21 @@ def plan_answers(
     facts: list[Fact],
     context: JobContext = NO_CONTEXT,
     interpret: Callable[[FormField], Answer | None] | None = None,
+    *,
+    manual_kit: bool = False,
 ) -> Plan:
     """Match each field to a confirmed fact. `facts` must contain verified facts only.
 
     `interpret` is asked about required questions that no rule can answer.
     """
     form = form.model_copy(deep=True)
+    demographic_ids = {
+        f.id for f in facts if f.kind == "answer" and is_demographic_answer(f.content)
+    }
+    demographic_questions = {
+        plain_words(f.content.get("question") or "")
+        for f in facts if f.id in demographic_ids and f.content.get("question")
+    }
     plan = Plan(form)
     for item in form.fields:
         # A value the site filled in would be a statement by the candidate, so it needs an answer.
@@ -300,6 +316,12 @@ def plan_answers(
             elif needed:
                 form.unanswered_questions.append(item.label)
             continue
+        if not manual_kit and (
+            is_demographic(item.label) or plain_words(item.label) in demographic_questions
+        ):
+            if needed:
+                form.unanswered_questions.append(item.label)
+            continue
         if item.kind == "checkbox" and _DECLARATION.search(item.label):
             if needed:
                 form.declarations.append(item.label)
@@ -307,8 +329,14 @@ def plan_answers(
             continue
 
         found = find_answer(item, facts, context)
+        if found and not manual_kit and demographic_ids.intersection(found.fact_ids):
+            if needed:
+                form.unanswered_questions.append(item.label)
+            continue
         if found is None and needed and interpret:
             found = interpret(item)
+            if found and not manual_kit and demographic_ids.intersection(found.fact_ids):
+                found = None
         if found:
             plan.answers.append(
                 PackageAnswer(

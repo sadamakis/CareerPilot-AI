@@ -15,14 +15,17 @@ import zipfile
 from dataclasses import dataclass
 from html import escape
 from pathlib import Path
+from typing import TypeVar
 
-from careerpilot.answers import JobContext, is_declaration, is_sensitive
+from careerpilot.answers import JobContext, is_declaration, is_demographic, is_sensitive
+from careerpilot.approvals import kit_approval, record_kit_approval
 from careerpilot.automation.documents import get_document
 from careerpilot.automation.forms import Plan, document_bytes, plan_answers
 from careerpilot.db import Application, ApplicationPackage, Fact, Job, ReadinessRecord
 from careerpilot.history import employer_limits, find_duplicates
 from careerpilot.packages import (
     NOT_APPROVED,
+    ApplicationInformationItem,
     PackageContent,
     PackageDocument,
     accepts,
@@ -35,6 +38,8 @@ from careerpilot.versions import NAMES
 from careerpilot.workflow import prepare_package
 from careerpilot.workspace import CandidateWorkspace
 
+_T = TypeVar("_T")
+
 # Asked by most employers. Used when the questions of a form are not known.
 _COMMON = [
     "First name", "Last name", "Email", "Phone", "LinkedIn profile", "Location",
@@ -44,9 +49,9 @@ _COMMON = [
     "What is your expected salary?",
 ]  # fmt: skip
 QUESTION_SOURCES = {
-    "inspected": "Read from the real form. It may have changed since.",
-    "published": "Prepared from known questions, not from the live form. It may ask for more.",
-    "none": "This employer's questions are not known. These are answers that most forms ask for.",
+    "inspected": "Previously inspected from the real form; it may have changed since.",
+    "published": "Based on published questions only; the live form was not inspected.",
+    "none": "The employer's questions are uninspected and unknown; these are common questions.",
 }
 
 
@@ -57,6 +62,8 @@ class KitQuestion:
     required: bool
     sensitive: bool
     by_ai: bool = False
+    fact_ids: tuple[int, ...] = ()
+    demographic: bool = False
 
 
 @dataclass(frozen=True)
@@ -65,6 +72,9 @@ class Kit:
     job: Job
     package: ApplicationPackage
     questions: list[KitQuestion]
+    information: list[ApplicationInformationItem]
+    information_gaps: list[str]
+    information_review: list[str]
     # Required, but only the candidate can fill these in.
     missing: list[str]
     declarations: list[str]
@@ -80,6 +90,21 @@ class Kit:
     @property
     def link(self) -> str | None:
         return content_of(self.package).application_url
+
+
+@dataclass(frozen=True)
+class ApprovedKitInformation:
+    """Information approved for manual use, not authorization for submission."""
+
+    application_id: int
+    package_version: int
+    package_hash: str
+    information: tuple[ApplicationInformationItem, ...]
+    answers: tuple[KitQuestion, ...]
+    documents: tuple[PackageDocument, ...]
+    missing: tuple[str, ...]
+    information_gaps: tuple[str, ...]
+    information_review: tuple[str, ...]
 
 
 # --- Preparing --------------------------------------------------------------------------
@@ -114,7 +139,7 @@ def known_form(ws: CandidateWorkspace, job: Job, application_id: int) -> FormRep
 def _plan(ws: CandidateWorkspace, job: Job, form: FormReport | None, facts: list[Fact]) -> Plan:
     context = JobContext(job.company or "", job.location or "")
     if form is not None:
-        plan = plan_answers(form, facts, context)
+        plan = plan_answers(form, facts, context, manual_kit=True)
         by_name = {f.name: f for f in plan.form.fields}
         for name, kind in plan.uploads.items():
             item, document = by_name[name], get_document(ws, kind, job)
@@ -124,13 +149,15 @@ def _plan(ws: CandidateWorkspace, job: Job, form: FormReport | None, facts: list
                 plan.form.unanswered_questions.append(f"{item.label} (accepts {item.accept})")
         return plan
     common = [FormField(name=str(n), label=text, kind="text") for n, text in enumerate(_COMMON)]
-    return plan_answers(FormReport(fields=common), facts, context)
+    return plan_answers(FormReport(fields=common), facts, context, manual_kit=True)
 
 
 def _needs_renewal(ws: CandidateWorkspace, job: Job, package: ApplicationPackage) -> list[str]:
     if problems := package_problems(ws, package, job, by_person=True):
         return problems
     content, facts, problems = content_of(package), ws.facts("verified"), []
+    if content.candidate_information is None:
+        return ["Prepare this kit again to include structured application information"]
     form = known_form(ws, job, package.application_id)
     plan = _plan(ws, job, form, facts)
     if content.provenance == "inspected":
@@ -193,10 +220,24 @@ def missing_answers(form: FormReport) -> list[str]:
 
 def _questions(content: PackageContent) -> list[KitQuestion]:
     by_field = {a.field: a for a in content.answers}
+    demographics = {
+        fact_id
+        for info in content.candidate_information or []
+        if info.demographic
+        for fact_id in info.fact_ids
+    }
+
+    def demographic(question: str, fact_ids: list[int]) -> bool:
+        return is_demographic(question) or bool(demographics.intersection(fact_ids))
+
     if content.form is None:
         # Whether these are required is unknown, so sensitive ones count as optional.
         return [
-            KitQuestion(a.question, a.answer, False, is_sensitive(a.question))
+            KitQuestion(
+                a.question, a.answer, False,
+                is_sensitive(a.question) or demographic(a.question, a.fact_ids),
+                fact_ids=tuple(a.fact_ids), demographic=demographic(a.question, a.fact_ids),
+            )
             for a in content.answers
         ]
     declared = {d.field for d in content.declarations}
@@ -207,13 +248,16 @@ def _questions(content: PackageContent) -> list[KitQuestion]:
         answer = by_field.get(item.name)
         if answer is None and (is_declaration(item.label) or item.kind == "checkbox"):
             continue
+        is_demo = demographic(item.label, answer.fact_ids if answer else [])
         found.append(
             KitQuestion(
                 item.label,
                 answer.answer if answer else None,
                 item.required,
-                is_sensitive(item.label),
+                is_sensitive(item.label) or is_demo,
                 answer is not None and answer.source == "ai",
+                tuple(answer.fact_ids) if answer else (),
+                is_demo,
             )
         )
     return found
@@ -229,11 +273,27 @@ def read_kit(ws: CandidateWorkspace, application_id: int) -> Kit | None:
     form = content.form or FormReport()
     agree = [d.text for d in content.declarations]
     agree += [q for q in form.unanswered_questions if is_declaration(q)]
+    information = content.candidate_information or []
     return Kit(
         application=application,
         job=job,
         package=package,
         questions=_questions(content),
+        information=information,
+        information_gaps=[
+            f"{item.label}: {detail}"
+            for item in information
+            for detail in item.not_recorded
+        ],
+        information_review=[
+            (
+                f"{item.label}: the employer-level accomplishment is not tied to a specific role"
+                if item.needs_review and item.section == "Accomplishments"
+                else f"{item.label}: review this unclassified information"
+            )
+            for item in information
+            if item.needs_review
+        ],
         missing=[*missing_answers(form), *form.unsupported_fields],
         declarations=list(dict.fromkeys(agree)),
         documents=content.documents,
@@ -260,19 +320,88 @@ class ExportNotConfirmed(ValueError):
         self.warnings = warnings
 
 
-def _left_out(item: KitQuestion, include_optional: bool, leave_out_required: bool) -> bool:
+def _left_out(
+    item: KitQuestion,
+    include_optional: bool,
+    leave_out_required: bool,
+    include_demographic: bool = False,
+) -> bool:
     if not item.sensitive or item.answer is None:
         return False
+    if item.demographic:
+        return not include_demographic
     return leave_out_required if item.required else not include_optional
 
 
+def _information_included(
+    item: ApplicationInformationItem, include_optional: bool, include_demographic: bool
+) -> bool:
+    return not (
+        item.demographic and not include_demographic
+        or item.sensitive and not item.demographic and not include_optional
+    )
+
+
+def approved_kit_information(
+    ws: CandidateWorkspace, application_id: int
+) -> ApprovedKitInformation | None:
+    """Return only the current, explicitly exported manual selection."""
+    kit = read_kit(ws, application_id)
+    if kit is None or kit.outdated:
+        return None
+    event = kit_approval(ws, kit.package)
+    if event is None:
+        return None
+
+    def selected(name: str, items: list[_T]) -> tuple[_T, ...]:
+        indices = event.detail.get(name)
+        if not isinstance(indices, list) or any(
+            type(index) is not int or index < 0 or index >= len(items) for index in indices
+        ) or len(indices) != len(set(indices)):
+            raise ValueError("Invalid manual kit approval record")
+        return tuple(items[index] for index in indices)
+
+    answers = selected("answer_indices", kit.questions)
+    return ApprovedKitInformation(
+        application_id=application_id,
+        package_version=kit.package.version,
+        package_hash=kit.package.content_hash,
+        information=selected("information_indices", kit.information),
+        answers=answers,
+        documents=tuple(kit.documents),
+        missing=tuple(dict.fromkeys([
+            *kit.missing,
+            *(q.question for q in kit.questions if q.required and q.answer and q not in answers),
+        ])),
+        information_gaps=tuple(kit.information_gaps),
+        information_review=tuple(kit.information_review),
+    )
+
+
 def export_warnings(
-    kit: Kit, *, include_optional: bool = False, leave_out_required: bool = False
+    kit: Kit,
+    *,
+    include_optional: bool = False,
+    leave_out_required: bool = False,
+    include_demographic: bool = False,
 ) -> list[str]:
-    options = (include_optional, leave_out_required)
+    options = (include_optional, leave_out_required, include_demographic)
     answered = [q for q in kit.questions if q.sensitive and q.answer is not None]
     out = [q.question for q in answered if _left_out(q, *options)]
     included = [q.question for q in answered if not _left_out(q, *options)]
+    information_out = [
+        item.label for item in kit.information
+        if item.demographic and not include_demographic
+        or item.sensitive and not item.demographic and not include_optional
+    ]
+    information_included = [
+        item.label for item in kit.information
+        if item.sensitive
+        and not (
+            item.demographic and not include_demographic
+            or not item.demographic and not include_optional
+        )
+    ]
     content = ["your contact details", "your answers", *(d.filename for d in kit.documents)]
     warnings = [
         f"The file is not encrypted. It contains {', '.join(content[:-1])} and {content[-1]}."
@@ -281,6 +410,20 @@ def export_warnings(
         warnings.append(f"It includes sensitive answers: {'; '.join(included)}")
     if out:
         warnings.append(f"These sensitive answers are left out: {'; '.join(out)}")
+    if information_included:
+        warnings.append(
+            "It includes sensitive candidate information: " + "; ".join(information_included)
+        )
+    if information_out:
+        warnings.append(
+            "Sensitive candidate information is left out: " + "; ".join(information_out)
+        )
+    if any(item.demographic for item in kit.information) or any(
+        q.demographic and q.answer is not None for q in kit.questions
+    ):
+        warnings.append(
+            "Demographic disclosures are excluded unless you explicitly choose to include them."
+        )
     return [*warnings, *kit.duplicates, *kit.limits, *kit.waiting]
 
 
@@ -298,7 +441,7 @@ def _file_names(kit: Kit) -> list[str]:
     return names
 
 
-def _page(kit: Kit, options: tuple[bool, bool]) -> str:
+def _page(kit: Kit, options: tuple[bool, bool, bool]) -> str:
     def items(texts: list[str]) -> str:
         return "<ul>" + "".join(f"<li>{escape(t)}</li>" for t in texts) + "</ul>"
 
@@ -322,13 +465,33 @@ def _page(kit: Kit, options: tuple[bool, bool]) -> str:
         f"<p>Kit version {kit.package.version}, prepared "
         f"{kit.package.created_at.astimezone():%Y-%m-%d}. "
         f"{escape(QUESTION_SOURCES[kit.source])}</p>",
+        "<p><strong>This generic kit may be incomplete. It does not establish that the "
+        "employer's application is complete.</strong></p>",
     ]
     for title, texts in (
         ("Before you apply", [*kit.duplicates, *kit.limits, *kit.waiting]),
         ("Missing: only you can answer these", kit.missing),
+        ("Professional information not recorded", kit.information_gaps),
+        ("Information to review", kit.information_review),
     ):
         if texts:
             parts.append(f"<h2>{title}</h2>{items(texts)}")
+    visible_information = [
+        item for item in kit.information if _information_included(item, options[0], options[2])
+    ]
+    information_rows = "".join(
+        f"<tr><th>{escape(item.section)}: {escape(item.label)}</th>"
+        f"<td>{escape(item.value)}</td>"
+        f"<td>{escape('; '.join(item.applicability))}</td></tr>"
+        for item in visible_information
+    )
+    parts.append(
+        "<h2>Copy-ready candidate information</h2><p>Review and adapt these confirmed facts "
+        "for the employer's form. This section does not establish that the application is complete."
+        " Do not upload this kit as a substitute for the employer's form.</p>"
+        f"<table><thead><tr><th>Section and item</th><th>Information</th>"
+        f"<th>Applies to</th></tr></thead><tbody>{information_rows}</tbody></table>"
+    )
     parts.append(f"<h2>Answers</h2><table>{''.join(rows)}</table><p>* required</p>")
     if kit.declarations:
         parts.append(
@@ -365,6 +528,7 @@ def export_kit(
     confirm: int | None = None,
     include_optional: bool = False,
     leave_out_required: bool = False,
+    include_demographic: bool = False,
 ) -> Path:
     """Write the kit to the candidate's data folder.
 
@@ -375,11 +539,14 @@ def export_kit(
         raise ValueError("Prepare the kit first")
     if kit.outdated:
         raise ValueError(f"Prepare the kit again first: {'; '.join(kit.outdated)}")
-    options = (include_optional, leave_out_required)
+    options = (include_optional, leave_out_required, include_demographic)
     if confirm != kit.package.version:
         raise ExportNotConfirmed(
             export_warnings(
-                kit, include_optional=include_optional, leave_out_required=leave_out_required
+                kit,
+                include_optional=include_optional,
+                leave_out_required=leave_out_required,
+                include_demographic=include_demographic,
             )
         )
     name = re.sub(r"[^\w-]+", "-", f"{kit.job.company or ''} {kit.job.title}")[:60].strip("-")
@@ -395,10 +562,22 @@ def export_kit(
     path.write_bytes(content.getvalue())
     sensitive = [q for q in kit.questions if q.sensitive and q.answer is not None]
     # Which questions, never the answers.
-    ws.audit("candidate", "kit.exported", kit.package, {
+    record_kit_approval(ws, kit.package, {
         "version": kit.package.version,
         "sensitive_included": [q.question for q in sensitive if not _left_out(q, *options)],
         "sensitive_left_out": [q.question for q in sensitive if _left_out(q, *options)],
+        "demographic_included": include_demographic,
+        "information_indices": [
+            index for index, item in enumerate(kit.information)
+            if _information_included(item, include_optional, include_demographic)
+        ],
+        "answer_indices": [
+            index for index, item in enumerate(kit.questions)
+            if item.answer is not None and not _left_out(item, *options)
+        ],
+        "candidate_information_sensitive_included": [
+            item.label for item in kit.information
+            if item.sensitive and _information_included(item, include_optional, include_demographic)
+        ],
     })  # fmt: skip
-    ws.session.flush()
     return path

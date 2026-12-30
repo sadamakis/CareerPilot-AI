@@ -166,6 +166,8 @@ def _parser() -> argparse.ArgumentParser:
                          help="include optional sensitive answers")  # fmt: skip
     command.add_argument("--leave-out-sensitive", action="store_true",
                          help="also leave out sensitive answers the form requires")  # fmt: skip
+    command.add_argument("--include-demographic", action="store_true",
+                         help="explicitly include saved demographic disclosures")  # fmt: skip
     command = add("approve", "let CareerPilot submit one exact application (supervised mode)")
     command.add_argument("job", type=int, nargs="?", help="job ID; leave out to list")
     command.add_argument("--confirm", type=int, metavar="VERSION", help="approve this version")
@@ -329,10 +331,23 @@ def _run_kit(ws: CandidateWorkspace, args: argparse.Namespace) -> int:
     print(f"{kit.job.title} at {kit.job.company or 'unknown employer'}, kit version {version}")
     print(f"{QUESTION_SOURCES[kit.source]}\nLink: {kit.link or 'unknown'}")
     print(f"{answered} answers, {len(kit.documents)} documents")
+    print("Copy-ready candidate information (review-only; not submitted):")
+    for item in kit.information:
+        if item.demographic and not args.include_demographic:
+            value = "[excluded; use --include-demographic to review and include]"
+        elif item.sensitive and not item.demographic and not args.include_sensitive:
+            value = "[excluded; use --include-sensitive to review and include]"
+        else:
+            value = item.value
+        print(f"  {item.section}: {item.label}\n    {value}")
+    print("This generic kit may be incomplete; it does not establish that the employer's "
+          "application is complete.")
     for text in kit.waiting:
         print(f"  {text}")
     for title, texts in (
         ("Only you can answer", kit.missing),
+        ("Professional information not recorded", kit.information_gaps),
+        ("Information to review", kit.information_review),
         ("Read and decide yourself", kit.declarations),
         ("Before you apply", [*kit.duplicates, *kit.limits]),
     ):
@@ -345,6 +360,7 @@ def _run_kit(ws: CandidateWorkspace, args: argparse.Namespace) -> int:
         path = export_kit(
             ws, application.id, confirm=args.confirm, include_optional=args.include_sensitive,
             leave_out_required=args.leave_out_sensitive,
+            include_demographic=args.include_demographic,
         )  # fmt: skip
     except ExportNotConfirmed as refused:
         print("Please read before exporting:", *refused.warnings, sep="\n  - ")

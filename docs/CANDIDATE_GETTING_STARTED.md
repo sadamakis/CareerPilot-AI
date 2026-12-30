@@ -73,6 +73,11 @@ CareerPilot only uses what you have confirmed, so this step matters most.
 - **Yellow notes** mark entries that CareerPilot may have misread. Look at these first. Text marked `REVIEW` was not found
   in your resume and must be replaced: click **Correct**. Until then, **Confirm all** is refused.
 - For each job, say how many people you led, or `0`. Resumes often leave this out, and many jobs ask for it.
+- My Facts is not limited by your two-page resume. Record complete employment history and details such as
+  responsibilities, leadership, technologies, methods, and accomplishments. Add education, certifications,
+  courses, publications, projects, skills, and memberships as separate confirmed facts.
+- Your approved original resume remains a separate document. Resume extraction is optional; it proposes facts
+  for review and never replaces facts you have confirmed.
 - **Add something that is missing** at the bottom adds a job, skill, degree, certificate, or an industry you have worked in.
 - Entries CareerPilot cannot classify stay under **Needs classification**. Use **Change category** or correct the entry rather
   than guessing.
@@ -122,6 +127,11 @@ Employers keep asking the same things. On the page **My answers**:
    are true**.
 2. Under **Work rights**, type a country, tick what applies, and click **Save. This is true**. Repeat for each country.
 3. Under **Saved answers** you can store an answer to any other question. Copy the question exactly as the form asks it.
+
+Work authorization and sponsorship answers are tied to the country you confirm. Save salary expectations and
+other recurring answers only when they are true and applicable. CareerPilot never infers demographic answers
+or uses them for job matching/scoring; saved demographic disclosures are omitted from profile exports and
+application kits unless you explicitly choose to include them.
 
 ![The page My answers, filled in for a fictional candidate](images/answers.png)
 

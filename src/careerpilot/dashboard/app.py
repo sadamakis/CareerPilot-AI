@@ -9,7 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from careerpilot import modes
 from careerpilot.ai import approve, describe_fact, pending, reject
-from careerpilot.answers import load_categories, needs_country
+from careerpilot.answers import is_demographic, load_categories, needs_country
 from careerpilot.approvals import approval_problem, approved_until
 from careerpilot.attempts import attempts
 from careerpilot.daily import AlreadyRunning
@@ -247,6 +247,14 @@ def show_job(ws: CandidateWorkspace, job: Job) -> None:
     st.subheader(job.title)
     details = [job.company, job.location, readable(job.arrangement), readable(job.employment_type)]
     st.write(plain(" · ".join(filter(None, [*details, format_salary(job.salary)]))))
+    preference_check = job.source_metadata.get("careerpilot_preference_check")
+    if (
+        isinstance(preference_check, dict)
+        and preference_check.get("status") == "needs_verification"
+    ):
+        st.info("At discovery, this job needed verification: " + plain(
+            "; ".join(str(reason) for reason in preference_check.get("reasons", []))
+        ))
     buttons = st.columns(3)
     if job.url and job.url.startswith(("https://", "http://")):
         buttons[0].link_button("Open posting", job.url)
@@ -444,43 +452,89 @@ def show_kit(ws: CandidateWorkspace, application: Application) -> None:
     if kit is None or kit.outdated:
         return
     st.caption(f"Version {kit.package.version}. {QUESTION_SOURCES[kit.source]}")
+    st.warning(
+        "This generic kit may be incomplete. It does not establish that the employer's application "
+        "is complete. Do not upload this kit as a substitute for the employer's form."
+    )
     if kit.link and kit.link.startswith(("https://", "http://")):
         st.link_button("Open the application page", kit.link)
         st.caption("Opening it does not record anything. Say below what happened.")
     for title, texts in (
         ("Only you can answer these", kit.missing),
+        ("Professional information not recorded", kit.information_gaps),
+        ("Information to review", kit.information_review),
         ("Read and decide yourself on the form", kit.declarations),
         ("Before you apply", [*kit.duplicates, *kit.limits, *kit.waiting]),
     ):
         if texts:
             st.markdown(f"**{title}**\n" + "\n".join(f"- {plain(t)}" for t in texts))
+    with st.expander("Copy-ready professional and application information"):
+        st.caption(
+            "Confirmed information for you to review and copy into employer forms. It is not "
+            "submitted by CareerPilot."
+        )
+        show_demographic = st.checkbox(
+            "Show my saved demographic disclosures for review",
+            key=f"show-demographic-{application.id}",
+        )
+        st.dataframe(
+            [
+                {
+                    "Section": item.section,
+                    "Information": item.label,
+                    "Details": item.value,
+                    "Applies to": "; ".join(item.applicability),
+                    "Review needed": item.needs_review,
+                    "Supporting My Facts IDs": ", ".join(map(str, item.fact_ids)),
+                }
+                for item in kit.information
+                if show_demographic or not item.demographic
+            ],
+            hide_index=True,
+        )
     with st.expander(f"Answers ({sum(q.answer is not None for q in kit.questions)})"):
         st.dataframe(
             [
                 {
                     "Question": q.question,
-                    "Answer": q.answer,
+                    "Answer": q.answer if show_demographic or not q.demographic else "[hidden]",
                     "Required": q.required,
                     "Sensitive": q.sensitive,
                     "Matched by AI": q.by_ai,
+                    "Supporting My Facts IDs": ", ".join(map(str, q.fact_ids)),
                 }
                 for q in kit.questions
             ],
             hide_index=True,
         )
     with st.expander("Save the kit as a file"):
-        extra = st.checkbox("Include optional sensitive answers", key=f"extra-{application.id}")
+        extra = st.checkbox(
+            "Include other sensitive candidate information and optional sensitive answers",
+            key=f"extra-{application.id}",
+        )
         less = st.checkbox(
             "Also leave out sensitive answers the form requires", key=f"less-{application.id}"
         )
-        for text in export_warnings(kit, include_optional=extra, leave_out_required=less):
+        demographic = st.checkbox(
+            "Include my explicitly saved demographic disclosures",
+            key=f"demographic-{application.id}",
+        )
+        for text in export_warnings(
+            kit,
+            include_optional=extra,
+            leave_out_required=less,
+            include_demographic=demographic,
+        ):
             st.warning(plain(text))
-        read = st.checkbox("I have read this", key=f"read-{kit.package.id}-{extra}-{less}")
+        read = st.checkbox(
+            "I reviewed this information and approve this kit for my manual use",
+            key=f"read-{kit.package.id}-{extra}-{less}-{demographic}",
+        )
         if st.button("Save to my data folder", disabled=not read):
             with saving(ws.session, "Kit saved."):
                 path = export_kit(
                     ws, application.id, confirm=kit.package.version, include_optional=extra,
-                    leave_out_required=less,
+                    leave_out_required=less, include_demographic=demographic,
                 )  # fmt: skip
                 st.session_state[f"saved-kit-{kit.package.id}"] = str(path)
         if saved := st.session_state.get(f"saved-kit-{kit.package.id}"):
@@ -649,6 +703,12 @@ def applications_page(ws: CandidateWorkspace) -> None:
 
     if package := latest_package(ws, application.id):
         content = content_of(package)
+        demographic_ids = {
+            fact_id
+            for info in content.candidate_information or []
+            if info.demographic
+            for fact_id in info.fact_ids
+        }
         title = f"What CareerPilot prepared, version {package.version}"
         if automatic:
             title += " (approved)" if package.authorized_at else " (not approved)"
@@ -656,7 +716,21 @@ def applications_page(ws: CandidateWorkspace) -> None:
             for item in content.documents:
                 st.markdown(f"- **{readable(item.kind)}:** {plain(item.filename)}")
             for answer in content.answers:
-                st.markdown(f"- **{plain(answer.question)}** {plain(answer.answer)}")
+                source = (
+                    f" · Supporting My Facts IDs: {', '.join(map(str, answer.fact_ids))}"
+                    if answer.fact_ids else ""
+                )
+                value = (
+                    "[hidden: review in the application kit]"
+                    if (
+                        is_demographic(answer.question)
+                        or demographic_ids.intersection(answer.fact_ids)
+                    )
+                    else answer.answer
+                )
+                st.markdown(
+                    f"- **{plain(answer.question)}** {plain(value)}{plain(source)}"
+                )
             for declaration in content.declarations:
                 word = "Accepted" if package.authorized_at else "Not yet accepted"
                 st.markdown(f"- **{word}:** {plain(declaration.text)}")
@@ -837,7 +911,9 @@ def readiness_page(ws: CandidateWorkspace) -> None:
 def answers_page(ws: CandidateWorkspace) -> None:
     st.caption(
         "Facts and answers CareerPilot may use on application forms. It uses them only when a "
-        "question clearly asks for them, and only for jobs where they are true."
+        "question clearly asks for them, and only for jobs where they are true. Demographic "
+        "disclosures are never inferred or used for matching/scoring; profile exports omit them, "
+        "and application kits exclude them unless you explicitly include them."
     )
     if waiting := pending(ws):
         st.subheader(f"Suggested by AI ({len(waiting)})")

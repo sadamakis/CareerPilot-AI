@@ -7,19 +7,29 @@ from datetime import datetime
 from typing import Protocol
 
 import httpx
+from keyring.errors import KeyringError
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import joinedload
 
 from careerpilot import modes
+from careerpilot.broad_discovery import check_preferences
 from careerpilot.daily import AlreadyRunning, only_one
 from careerpilot.db import AuditEvent, Job, utcnow
 from careerpilot.history import Position, compare
 from careerpilot.matching.config import load_scoring
-from careerpilot.schemas import DiscoveryEmployer
+from careerpilot.schemas import AdzunaSearch, DiscoveryEmployer
 from careerpilot.services import _describe, evaluate_jobs
+from careerpilot.settings import get_secret
 from careerpilot.sites import site_rule
-from careerpilot.sources.feeds import FetchReport, GreenhouseBoard, LeverSite, employer_key
+from careerpilot.sources.feeds import (
+    Adzuna,
+    FetchReport,
+    GreenhouseBoard,
+    LeverSite,
+    PartialFetchError,
+    employer_key,
+)
 from careerpilot.sources.http import make_client
 from careerpilot.workspace import CandidateWorkspace
 
@@ -34,6 +44,8 @@ class EmployerResult:
     updated: int = 0
     invalid: int = 0
     error: str | None = None
+    excluded: int = 0
+    needs_verification: int = 0
 
 
 @dataclass
@@ -60,11 +72,60 @@ class DiscoveryResult:
     employers: list[EmployerResult] = field(default_factory=list)
     audit_error: str | None = None
     new_job_ids: list[int] = field(default_factory=list)
+    review_job_ids: list[int] = field(default_factory=list)
+    review_incomplete: int = 0
     evaluation: EvaluationSummary | None = None
 
 
 class DiscoverySource(Protocol):
     def fetch_report(self) -> FetchReport: ...
+
+
+@dataclass(frozen=True)
+class BroadSearch:
+    name: str
+    provider: str = "adzuna"
+
+
+class BroadConfigurationError(ValueError):
+    """A broad source cannot be used with the current candidate configuration."""
+
+
+class AdzunaDiscovery:
+    def __init__(self, ws: CandidateWorkspace, client: httpx.Client, search: AdzunaSearch | None):
+        self.ws, self.client, self.search = ws, client, search
+
+    def fetch_report(self) -> FetchReport:
+        if self.search is None:
+            raise BroadConfigurationError("Add a target title or discovery keyword first.")
+        try:
+            app_id = get_secret(self.ws.settings, "adzuna_app_id")
+            app_key = get_secret(self.ws.settings, "adzuna_app_key")
+        except KeyringError as error:
+            raise BroadConfigurationError("The credential store could not be read.") from error
+        if not (app_id and app_key):
+            raise BroadConfigurationError("Adzuna credentials are not configured.")
+        return Adzuna(self.client, self.search, app_id, app_key).fetch_report()
+
+
+SourceSpec = DiscoveryEmployer | BroadSearch
+
+
+def _broad_sources(
+    ws: CandidateWorkspace, client: httpx.Client
+) -> list[tuple[SourceSpec, DiscoverySource]]:
+    config = ws.profile.discovery
+    if not config.broad_country:
+        return []
+    titles = [title.strip() for title in ws.profile.preferences.target_titles if title.strip()]
+    titles = list(dict.fromkeys(titles or [k.strip() for k in config.title_keywords if k.strip()]))
+    searches = [
+        AdzunaSearch(country=config.broad_country, what=title) for title in titles
+    ] or [None]
+    return [
+        (BroadSearch(f"Adzuna search {index}"), AdzunaDiscovery(ws, client, search))
+        for index, search in enumerate(searches, 1)
+    ]
 
 
 def _source(client: httpx.Client, employer: DiscoveryEmployer) -> DiscoverySource:
@@ -73,7 +134,9 @@ def _source(client: httpx.Client, employer: DiscoveryEmployer) -> DiscoverySourc
     return LeverSite(client, employer.identifier, employer.provider, company=employer.name)
 
 
-def _permitted(employer: DiscoveryEmployer) -> bool:
+def _permitted(employer: SourceSpec) -> bool:
+    if isinstance(employer, BroadSearch):
+        return site_rule(employer.provider).discover.status == "authorized"
     platform = "lever" if employer.provider == "lever-eu" else employer.provider
     return site_rule(platform, employer_key(employer.name)).discover.status == "authorized"
 
@@ -83,7 +146,7 @@ def _enabled_employers(ws: CandidateWorkspace) -> list[DiscoveryEmployer]:
 
 
 def _run_sources(
-    ws: CandidateWorkspace, sources: list[tuple[DiscoveryEmployer, DiscoverySource]]
+    ws: CandidateWorkspace, sources: list[tuple[SourceSpec, DiscoverySource]]
 ) -> DiscoveryResult:
     result = DiscoveryResult()
     for employer, source in sources:
@@ -95,6 +158,16 @@ def _run_sources(
         try:
             fetched = source.fetch_report()
             report.retrieved, report.invalid = fetched.retrieved, fetched.invalid
+        except BroadConfigurationError as error:
+            report.error = str(error)
+            continue
+        except PartialFetchError as error:
+            report.retrieved, report.invalid = error.retrieved, error.invalid
+            report.error = (
+                "Source failed after partial retrieval; no jobs saved. "
+                f"{_describe(error.__cause__ or error)}"
+            )
+            continue
         except (
             httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError, OverflowError
         ) as error:
@@ -102,6 +175,9 @@ def _run_sources(
             continue
         try:
             new_ids: list[int] = []
+            review_ids: list[int] = []
+            review_incomplete = 0
+            rules = load_scoring(ws.profile.scoring) if isinstance(employer, BroadSearch) else None
             for posting in fetched.postings:
                 old = ws.session.scalar(
                     ws.query(Job).where(
@@ -110,12 +186,29 @@ def _run_sources(
                     )
                 )
                 if old is None:
+                    check = check_preferences(posting, ws.profile, rules) if rules else None
+                    if check and check.status == "excluded":
+                        report.excluded += 1
+                        continue
+                    if check:
+                        posting = posting.model_copy(update={"source_metadata": {
+                            **posting.source_metadata,
+                            "careerpilot_preference_check": {
+                                "status": check.status, "reasons": list(check.reasons),
+                            },
+                        }})
                     job, created = ws.save_job(
                         posting, enrich_fields=False, refresh_existing=False
                     )
                     if created:
                         new_ids.append(job.id)
                         report.saved += 1
+                        if check and check.status == "needs_verification":
+                            review_ids.append(job.id)
+                            review_incomplete += int(
+                                not posting.description_complete or not posting.description.strip()
+                            )
+                            report.needs_verification += 1
                     else:
                         old = job
                 if old is not None:
@@ -128,10 +221,14 @@ def _run_sources(
                         report.skipped += 1
             ws.session.commit()
             result.new_job_ids.extend(new_ids)
+            result.review_job_ids.extend(review_ids)
+            result.review_incomplete += review_incomplete
         except (SQLAlchemyError, ValueError):
             ws.session.rollback()
-            report.saved = report.skipped = report.updated = 0
-            report.error = "Could not save this employer's jobs. Check your jobs before retrying."
+            report.saved = report.skipped = report.updated = report.needs_verification = 0
+            report.error = (
+                "Could not process this source's jobs. Check settings and jobs before retrying."
+            )
     try:
         ws.audit(
             "candidate",
@@ -143,6 +240,8 @@ def _run_sources(
                 "skipped": sum(r.skipped for r in result.employers),
                 "updated": sum(r.updated for r in result.employers),
                 "invalid": sum(r.invalid for r in result.employers),
+                "excluded": sum(r.excluded for r in result.employers),
+                "needs_verification": sum(r.needs_verification for r in result.employers),
                 "failed": sum(r.error is not None for r in result.employers),
             },
         )
@@ -248,10 +347,15 @@ def evaluate_remaining_jobs(ws: CandidateWorkspace) -> EvaluationSummary:
 
 
 def _discover_sources(
-    ws: CandidateWorkspace, sources: list[tuple[DiscoveryEmployer, DiscoverySource]]
+    ws: CandidateWorkspace, sources: list[tuple[SourceSpec, DiscoverySource]]
 ) -> DiscoveryResult:
     result = _run_sources(ws, sources)
-    result.evaluation = evaluate_new_jobs(ws, result.new_job_ids)
+    review_ids = set(result.review_job_ids)
+    result.evaluation = evaluate_new_jobs(
+        ws, [i for i in result.new_job_ids if i not in review_ids]
+    )
+    result.evaluation.waiting += len(review_ids)
+    result.evaluation.incomplete += result.review_incomplete
     return result
 
 
@@ -259,12 +363,16 @@ def discover_now(ws: CandidateWorkspace) -> DiscoveryResult:
     """Make network requests only after explicit invocation and the installation's mode check."""
     modes.require_network("job discovery")
     employers = _enabled_employers(ws)
-    if not employers:
-        raise ValueError("Enable at least one employer before discovering jobs.")
+    if not employers and not ws.profile.discovery.broad_country:
+        raise ValueError(
+            "Choose a broad-search country or enable an employer before discovering jobs."
+        )
     try:
         with only_one(ws.settings.data_dir / "locks" / f"discovery-{ws.candidate.id}"):
             with make_client() as client:
-                return _discover_sources(ws, [(e, _source(client, e)) for e in employers])
+                sources = _broad_sources(ws, client)
+                sources.extend((e, _source(client, e)) for e in employers)
+                return _discover_sources(ws, sources)
     except AlreadyRunning as error:
         raise AlreadyRunning("Discovery is already running for this candidate.") from error
 

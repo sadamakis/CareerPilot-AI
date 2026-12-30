@@ -21,7 +21,7 @@ from careerpilot.discovery import (
 )
 from careerpilot.history import record_external, submissions
 from careerpilot.reporting import jobs_table
-from careerpilot.schemas import Discovery, ProfileFile, Skill
+from careerpilot.schemas import ApplicationAnswer, Discovery, ProfileFile, Skill
 from careerpilot.services import evaluate_jobs
 from careerpilot.workflow import shortlist
 from careerpilot.workspace import CandidateWorkspace
@@ -151,6 +151,33 @@ def test_evaluation_is_candidate_scoped_and_never_rescores(ws, session, settings
     assert result.evaluated == 1 and result.waiting == 0
     assert own.evaluation and theirs.evaluation is None
     assert evaluated.evaluation.result == saved
+
+
+def test_demographic_answers_never_change_job_matching_or_score(ws, monkeypatch):
+    import careerpilot.services as services
+
+    job, _ = ws.save_job(posting("demographic"))
+    evaluate_jobs(ws, [job])
+    before = dict(job.evaluation.result)
+
+    demographic = ws.confirm_fact(
+        ApplicationAnswer(
+            question="Disclosure choice", topic="Demographic survey",
+            answer="Fictional demographic response",
+        )
+    )
+    real_evaluate = services.evaluate
+    seen = []
+
+    def capture(*args, **kwargs):
+        seen.extend(f.id for f in args[2])
+        return real_evaluate(*args, **kwargs)
+
+    monkeypatch.setattr(services, "evaluate", capture)
+    evaluate_jobs(ws, [job])
+
+    assert demographic.id not in seen
+    assert job.evaluation.result == before
 
 
 def test_evaluation_refuses_another_candidates_jobs_or_facts(ws, session, settings):

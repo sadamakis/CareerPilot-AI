@@ -43,11 +43,25 @@ class Experience(Model):
     company: str
     start: date
     end: date | None = None
+    employment_status: str | None = Field(default=None, min_length=1, max_length=120)
     people_managed: int | None = Field(default=None, ge=0)
     domains: list[str] = []
+    responsibilities: list[str] = []
+    leadership: list[str] = []
+    technologies: list[str] = []
+    methodologies: list[str] = []
     highlights: list[str] = []
 
     _months = field_validator("start", "end", mode="before")(_parse_month)
+
+    @field_validator("employment_status")
+    @classmethod
+    def _employment_status(cls, value: str | None) -> str | None:
+        if value is not None:
+            value = value.strip()
+            if not value:
+                raise ValueError("Employment status cannot be blank")
+        return value
 
     @model_validator(mode="after")
     def _ordered(self) -> Experience:
@@ -68,6 +82,14 @@ class Education(Model):
     level: Literal["secondary", "associate", "bachelor", "master", "doctorate"]
     field: str | None = None
     institution: str
+    start_year: int | None = Field(default=None, ge=1900, le=2100)
+    completion_year: int | None = Field(default=None, ge=1900, le=2100)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Education:
+        if self.start_year and self.completion_year and self.completion_year < self.start_year:
+            raise ValueError("Education completion year is before its start year")
+        return self
 
 
 class Certification(Model):
@@ -110,6 +132,39 @@ class ProfessionalLink(Model):
     kind: Literal["professional_link"] = "professional_link"
     label: str
     url: str
+
+
+class ProfessionalMembership(Model):
+    kind: Literal["professional_membership"] = "professional_membership"
+    name: str
+    role: str | None = None
+    start_year: int | None = Field(default=None, ge=1900, le=2100)
+    end_year: int | None = Field(default=None, ge=1900, le=2100)
+    status: str | None = None
+
+    @model_validator(mode="after")
+    def _ordered(self) -> ProfessionalMembership:
+        if self.start_year and self.end_year and self.end_year < self.start_year:
+            raise ValueError("Membership end year is before its start year")
+        return self
+
+
+class Project(Model):
+    kind: Literal["project"] = "project"
+    name: str
+    role: str | None = None
+    start_year: int | None = Field(default=None, ge=1900, le=2100)
+    end_year: int | None = Field(default=None, ge=1900, le=2100)
+    description: str | None = None
+    technologies: list[str] = []
+    accomplishments: list[str] = []
+    url: str | None = None
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Project:
+        if self.start_year and self.end_year and self.end_year < self.start_year:
+            raise ValueError("Project end year is before its start year")
+        return self
 
 
 class NeedsClassification(Model):
@@ -236,6 +291,8 @@ FactContent = Annotated[
     | ProfessionalDevelopment
     | Publication
     | ProfessionalLink
+    | ProfessionalMembership
+    | Project
     | NeedsClassification
     | Industry
     | Accomplishment
@@ -369,6 +426,7 @@ class Discovery(Model):
     lever_sites: list[str] = []
     lever_eu_sites: list[str] = []
     adzuna_searches: list[AdzunaSearch] = []
+    broad_country: Literal["us", "gb", "ca", "au"] | None = None
     employers: list[DiscoveryEmployer] = []
     automatic_evaluation: bool = True
     evaluation_limit: int = Field(default=25, ge=1, le=25)
@@ -415,6 +473,8 @@ class ProfileFile(CandidateProfile):
     professional_development: list[ProfessionalDevelopment] = []
     publications: list[Publication] = []
     professional_links: list[ProfessionalLink] = []
+    professional_memberships: list[ProfessionalMembership] = []
+    projects: list[Project] = []
     needs_classification: list[NeedsClassification] = []
     industries: list[Industry | str] = []
     accomplishments: list[Accomplishment] = []
@@ -437,6 +497,8 @@ class ProfileFile(CandidateProfile):
             *self.professional_development,
             *self.publications,
             *self.professional_links,
+            *self.professional_memberships,
+            *self.projects,
             *self.needs_classification,
             *named(Industry, self.industries),
             *self.accomplishments,

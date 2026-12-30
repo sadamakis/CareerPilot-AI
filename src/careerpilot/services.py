@@ -10,6 +10,7 @@ import httpx
 
 from careerpilot.ai import interpret_requirements, stored_interpretations
 from careerpilot.ai_providers import AIUnavailable, Provider
+from careerpilot.answers import is_demographic_answer
 from careerpilot.db import Evaluation, Fact, Job, utcnow
 from careerpilot.matching.config import ScoringConfig, load_scoring
 from careerpilot.matching.engine import KnownFact, evaluate
@@ -43,6 +44,10 @@ def evaluate_jobs(
     known = ws.facts() if known_facts is None else known_facts
     if any(f.candidate_id != ws.candidate.id for f in known):
         raise ValueError("Facts must belong to the selected candidate")
+    known = [
+        fact for fact in known
+        if fact.kind != "answer" or not is_demographic_answer(fact.content)
+    ]
     facts = [
         KnownFact.parse(f.id, f.status, f.content) for f in known if f.status != "rejected"
     ]

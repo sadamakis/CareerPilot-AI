@@ -39,28 +39,44 @@ class FetchReport:
     invalid: int
 
 
+class PartialFetchError(Exception):
+    """A source failed after returning records; none of them were saved."""
+
+    def __init__(self, retrieved: int, invalid: int):
+        self.retrieved = retrieved
+        self.invalid = invalid
+        super().__init__("The source failed after returning some records")
+
+
 def _collect_postings(
     items: Iterator[object], parse: Callable[[dict], JobPosting], *, id_field: str, title_field: str
 ) -> FetchReport:
     postings: list[JobPosting] = []
     retrieved = invalid = 0
-    for raw in items:
-        retrieved += 1
-        try:
-            if not isinstance(raw, dict):
-                raise ValueError("Invalid posting")
-            identifier, title = raw.get(id_field), raw.get(title_field)
-            if (
-                isinstance(identifier, bool)
-                or not isinstance(identifier, (int, str))
-                or not str(identifier).strip()
-                or not isinstance(title, str)
-                or not title.strip()
-            ):
-                raise ValueError("Missing posting identity")
-            postings.append(parse(raw))
-        except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
-            invalid += 1
+    try:
+        for raw in items:
+            retrieved += 1
+            try:
+                if not isinstance(raw, dict):
+                    raise ValueError("Invalid posting")
+                identifier, title = raw.get(id_field), raw.get(title_field)
+                if (
+                    isinstance(identifier, bool)
+                    or not isinstance(identifier, (int, str))
+                    or not str(identifier).strip()
+                    or not isinstance(title, str)
+                    or not title.strip()
+                ):
+                    raise ValueError("Missing posting identity")
+                postings.append(parse(raw))
+            except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
+                invalid += 1
+    except (
+        httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError, OverflowError
+    ) as error:
+        if retrieved:
+            raise PartialFetchError(retrieved, invalid) from error
+        raise
     return FetchReport(postings, retrieved, invalid)
 
 
@@ -325,7 +341,7 @@ class Adzuna:
         self.credentials = {"app_id": app_id, "app_key": app_key}
         self.label = f"adzuna:{search.what}"
 
-    def fetch(self) -> Iterator[JobPosting]:
+    def _raw_postings(self) -> Iterator[object]:
         for page in range(1, self.search.pages + 1):
             params = {**self.credentials, "what": self.search.what, "results_per_page": 50}
             if self.search.where:
@@ -333,14 +349,27 @@ class Adzuna:
             data = get_json(
                 self.client, f"{ADZUNA_API}/{self.search.country}/search/{page}", params
             )
-            results = data.get("results", [])
-            yield from map(self._posting, results)
+            if not isinstance(data, dict) or not isinstance(data.get("results"), list):
+                raise ValueError("Invalid Adzuna posting list")
+            results = data["results"]
+            yield from results
             if len(results) < 50:
                 return
 
+    def fetch(self) -> Iterator[JobPosting]:
+        for raw in self._raw_postings():
+            if not isinstance(raw, dict):
+                raise ValueError("Invalid Adzuna posting")
+            yield self._posting(raw)
+
+    def fetch_report(self) -> FetchReport:
+        return _collect_postings(
+            self._raw_postings(), self._posting, id_field="id", title_field="title"
+        )
+
     def _posting(self, raw: dict) -> JobPosting:
         # Predicted salaries are Adzuna's guess, not the employer's statement.
-        stated = str(raw.get("salary_is_predicted", "0")) == "0"
+        stated = str(raw.get("salary_is_predicted", "")) == "0"
         salary = None
         if stated and (raw.get("salary_min") or raw.get("salary_max")):
             salary = Salary(
@@ -351,10 +380,13 @@ class Adzuna:
                 ),
                 period="year",
             )
+        title = html_to_text(raw["title"]).replace("**", "").strip()
+        if not title:
+            raise ValueError("Missing posting title")
         return JobPosting(
             source="adzuna",
             source_job_id=str(raw["id"]),
-            title=html_to_text(raw["title"]).replace("**", ""),
+            title=title,
             company=(raw.get("company") or {}).get("display_name"),
             location=(raw.get("location") or {}).get("display_name"),
             url=raw.get("redirect_url"),

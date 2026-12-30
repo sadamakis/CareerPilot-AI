@@ -26,6 +26,8 @@ KINDS = {
     "professional_development": "Professional development",
     "publication": "Publication",
     "professional_link": "Professional link",
+    "professional_membership": "Professional membership",
+    "project": "Project",
     "needs_classification": "Needs classification",
     "industry": "Industry you have worked in",
     "accomplishment": "Accomplishment",
@@ -64,9 +66,14 @@ _CLASSIFY_TO = {
 }
 _LABELS = {
     "title": "Job title", "company": "Employer", "start": "From", "end": "Until",
-    "people_managed": "People you led", "domains": "Fields of work", "highlights": "What you did",
+    "employment_status": "Employment status",
+    "people_managed": "People you led", "domains": "Fields of work",
+    "responsibilities": "Responsibilities", "leadership": "Leadership experience",
+    "technologies": "Technologies", "methodologies": "Methodologies",
+    "highlights": "Accomplishments",
     "years": "Years of experience", "aliases": "Other names", "level": "Degree", "field": "Subject",
     "institution": "School", "links": "Web links", "authorized": "May work there",
+    "start_year": "Start year", "completion_year": "Completion year", "end_year": "End year",
     "text": "Your words", "use": "Used in", "needs_sponsorship": "Needs sponsorship",
     "complete": "The list is complete",
     "organization": "Issuing organization",
@@ -76,7 +83,6 @@ _LABELS = {
     "verification_url": "Verification URL",
     "course_title": "Course title",
     "provider": "Provider",
-    "completion_year": "Completion year",
     "completion_date": "Completion date",
     "topics": "Topics",
     "certificate_status": "Certificate status",
@@ -92,6 +98,10 @@ _LABELS = {
     "publication_type": "Publication type",
     "label": "Link type",
     "section": "Section",
+    "role": "Role",
+    "status": "Status",
+    "description": "Description",
+    "accomplishments": "Accomplishments",
 }  # fmt: skip
 
 
@@ -153,7 +163,7 @@ def _fields(kind: str, now: dict) -> dict:
     """The inputs for one kind of fact, filled with what is known. Returns what was entered."""
 
     def text(label, key, place=st, **options):
-        return (place.text_input(label, now.get(key) or "", **options) or "").strip() or None
+        return (place.text_input(label, str(now.get(key) or ""), **options) or "").strip() or None
 
     def listing(label, key, **options):
         return lines(st.text_area(f"{label}, one per line", "\n".join(now.get(key) or [])))
@@ -163,6 +173,10 @@ def _fields(kind: str, now: dict) -> dict:
         case "experience":
             values = {"title": text("Job title", "title", left)}
             values["company"] = text("Employer", "company", right)
+            values["employment_status"] = text(
+                "Employment status, if known (for example, full-time or contract)",
+                "employment_status",
+            )
             values["start"] = _month((left, right), "Started", now.get("start"))
             present = st.checkbox("I still work here", now.get("end") is None)
             left, right = st.columns(2)
@@ -172,8 +186,12 @@ def _fields(kind: str, now: dict) -> dict:
                 "How many people did you lead? 0 if none", 0, None, now.get("people_managed"),
                 placeholder="Not stated",
             )  # fmt: skip
-            values["highlights"] = listing("What you did", "highlights")
             values["domains"] = listing("Fields of work, for example analytics", "domains")
+            values["responsibilities"] = listing("Responsibilities", "responsibilities")
+            values["leadership"] = listing("Leadership experience", "leadership")
+            values["technologies"] = listing("Technologies used", "technologies")
+            values["methodologies"] = listing("Methods and methodologies", "methodologies")
+            values["highlights"] = listing("Accomplishments and results", "highlights")
             return values
         case "skill":
             return {
@@ -193,6 +211,8 @@ def _fields(kind: str, now: dict) -> dict:
                 ),
                 "field": text("Subject", "field", right),
                 "institution": text("School", "institution"),
+                "start_year": text("Start year", "start_year"),
+                "completion_year": text("Completion year", "completion_year"),
             }  # fmt: skip
         case "certification":
             return {
@@ -231,6 +251,27 @@ def _fields(kind: str, now: dict) -> dict:
             return {
                 "label": text("Link type", "label"),
                 "url": text("URL", "url"),
+            }
+        case "professional_membership":
+            return {
+                "name": text("Association or membership", "name"),
+                "role": text("Your role", "role"),
+                "start_year": text("Start year", "start_year"),
+                "end_year": text("End year", "end_year"),
+                "status": text("Status", "status"),
+            }
+        case "project":
+            return {
+                "name": text("Project name", "name"),
+                "role": text("Your role", "role"),
+                "start_year": text("Start year", "start_year"),
+                "end_year": text("End year", "end_year"),
+                "description": st.text_area(
+                    "What the project involved", now.get("description") or ""
+                ),
+                "technologies": listing("Technologies and methods", "technologies"),
+                "accomplishments": listing("What the project achieved", "accomplishments"),
+                "url": text("Project URL", "url"),
             }
         case "needs_classification":
             return {
@@ -336,16 +377,24 @@ def _content(kind: str, values: dict) -> FactContent:
     if kind == "answer" and needs_country(values["question"]):
         if not countries_in(", ".join(values["countries"])):
             raise ValueError("Say in which countries this answer is true")
-    if kind == "professional_development" and values.get("completion_year"):
-        try:
-            values["completion_year"] = int(values["completion_year"])
-        except ValueError as error:
-            raise ValueError("Completion year must be a four-digit year") from error
-    if kind == "publication" and values.get("year"):
-        try:
-            values["year"] = int(values["year"])
-        except ValueError as error:
-            raise ValueError("Publication year must be a four-digit year") from error
+    year_fields = {
+        "education": ("start_year", "completion_year"),
+        "professional_membership": ("start_year", "end_year"),
+        "project": ("start_year", "end_year"),
+        "professional_development": ("completion_year",),
+        "publication": ("year",),
+    }.get(kind, ())
+    for key in year_fields:
+        if values.get(key):
+            try:
+                values[key] = int(values[key])
+            except ValueError as error:
+                raise ValueError(f"{_LABELS.get(key, readable(key))} must be a four-digit year") \
+                    from error
+        elif key in values:
+            values[key] = None
+    if kind == "project" and not (values.get("description") or values.get("accomplishments")):
+        raise ValueError("Add a project description or at least one accomplishment")
     return _CONTENT.validate_python({"kind": kind, **values})
 
 
@@ -353,6 +402,7 @@ def _card(ws: CandidateWorkspace, fact: Fact) -> None:
     content, editing = fact.content, f"correcting-{ws.candidate.id}"
     with st.container(border=True):
         st.markdown(f"**{plain(headline(content))}** · {KINDS[fact.kind]}")
+        st.caption(f"My Facts ID: {fact.id}")
         if st.session_state.get(editing) == fact.id:
             with st.form(f"correct-{fact.id}"):
                 values = _fields(fact.kind, content)

@@ -142,8 +142,36 @@ your-slug` lets AI judge unclear requirements of your best jobs.
 
 ### `discovery`
 
-The candidate-specific **Jobs > Configure employers** form controls `employers` for the explicit **Discover jobs now**
-button. Entries are disabled by default; `identifier` is the board or site name, not a URL. Duplicate identifiers for
+The **Jobs > Broad-search country** setting (`discovery.broad_country`) is unset by default; explicitly choose
+`us`, `gb`, `ca`, or `au`. It uses the candidate's target titles, or discovery `title_keywords` if there are no
+target titles, as Adzuna searches, one page of up to 50 results per title; no individual employer configuration is
+required. Coverage and scale are unverified. The search checks
+preferences conservatively, saves uncertain opportunities for review, and assesses only newly saved,
+potentially relevant jobs with complete descriptions, subject to the existing evaluation limit. It does not
+reassess existing jobs. Adzuna returns snippets and these remain waiting for a full description. Only explicitly
+stated, non-predicted compensation is used. The result reports source, retrieval, exclusions, preserved jobs,
+invalid postings, failures, and evaluation counts. A failed partial fetch is reported without saving its partial results.
+
+Adzuna discovery is currently **not authorized** by the reviewed site-policy registry; selecting a country
+does not authorize access. Provider licensing, region coverage, permissions, and live behavior have not been
+validated. Offline mode prevents all external discovery. No security or execution setting should be changed
+to bypass these controls. If separately authorized and reviewed in the future, credentials use the existing
+`adzuna_app_id` and `adzuna_app_key` secret store, not profile files or Git.
+
+#### Adzuna operational acceptance readiness
+
+The fictional offline implementation is not operational acceptance. Before any live test, obtain separate
+IT/environment and provider-access approval, review and record the applicable discovery permission, and
+confirm licensing, allowed usage, costs, and request limits. Use authorized credentials through the existing
+secret store; never put them in candidate profiles or Git. Validate coverage for the intended roles and regions.
+The broad workflow currently requests only the first page (up to 50 results per title); validate pagination,
+limits, and whether that scope is sufficient before claiming broad coverage. Confirm whether complete
+descriptions are available through an authorized source: current Adzuna results are treated as snippets and
+remain unscored until a full description is provided. Live tests and real-data use require separate approval;
+none have been performed as part of this offline implementation.
+
+The optional candidate-specific **Jobs > Configure employers** form controls `employers` for the same button.
+Entries are disabled by default; `identifier` is the board or site name, not a URL. Duplicate identifiers for
 the same provider are rejected. For example, using fictional identifiers:
 
 ```yaml
@@ -170,8 +198,8 @@ reliably distinguish confirmed employer restrictions from candidate preferences.
 | `lever_sites`, `lever_eu_sites` | The name in `jobs.lever.co/<name>` or `jobs.eu.lever.co/<name>` |
 | `adzuna_searches` | `{country, what, where, pages}`; needs a key |
 
-For Adzuna, register at <https://developer.adzuna.com>, then run `careerpilot secret adzuna_app_id`
-and `careerpilot secret adzuna_app_key`.
+The older Adzuna source configuration also requires credentials; its presence is not evidence that access is
+authorized for the new broad-discovery workflow.
 
 ## Application documents
 

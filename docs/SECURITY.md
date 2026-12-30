@@ -76,9 +76,14 @@ A kit contains contact details, answers and documents. The .zip file is **not en
 
 - It is saved only in the candidate's data folder, never inside a Git repository.
 - Every export lists what it contains and must be confirmed.
-- Optional sensitive answers, such as survey questions, pay or work rights, are left out unless
-  included. Required ones can be left out as well.
-- The audit log records which sensitive questions were included, never the answers.
+- Optional sensitive answers, such as pay or work rights, are left out unless included. Required
+  sensitive answers can be left out as well.
+- Demographic disclosures are always left out unless separately and explicitly included. They are
+  not inferred, exported in the general profile file, or sent to job matching/scoring.
+- Automatic form plans block demographic answers and declarations, including in older packages.
+  There is currently no authorization mechanism for automatic demographic disclosure.
+- A confirmed kit export records a package-bound manual-use selection. It does not authorize submission.
+- The audit log records sensitive question labels and inclusion choices, never answer values.
 - CareerPilot cannot upload or email a kit. Deleting the candidate deletes their kits, but not copies
   made elsewhere.
 

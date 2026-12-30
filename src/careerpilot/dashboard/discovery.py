@@ -8,8 +8,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from careerpilot import modes
 from careerpilot.daily import AlreadyRunning
 from careerpilot.dashboard.common import plain, saving
-from careerpilot.discovery import EvaluationSummary, discover_now, last_discovery
+from careerpilot.discovery import EvaluationSummary, _permitted, discover_now, last_discovery
 from careerpilot.schemas import CandidateProfile, DiscoveryEmployer
+from careerpilot.sites import site_rule
 from careerpilot.workspace import CandidateWorkspace
 
 
@@ -65,6 +66,29 @@ def _employers(ws: CandidateWorkspace) -> None:
 
 def discovery_controls(ws: CandidateWorkspace) -> None:
     st.subheader("Discover jobs")
+    st.caption(
+        "Broad discovery searches your target titles across employers. "
+        "Your preferences are checked before new jobs are assessed."
+    )
+    countries = {"Not configured": None, "United States": "us", "United Kingdom": "gb",
+                 "Canada": "ca", "Australia": "au"}
+    current = ws.profile.discovery.broad_country
+    with st.form(f"discovery-broad-{ws.candidate.id}"):
+        choice = st.selectbox(
+            "Broad-search country", list(countries),
+            index=next(i for i, value in enumerate(countries.values()) if value == current),
+        )
+        if st.form_submit_button("Save broad discovery"):
+            with saving(ws.session, "Broad discovery settings saved."):
+                data = ws.profile.model_dump(mode="json")
+                data["discovery"]["broad_country"] = countries[choice]
+                ws.candidate.profile = CandidateProfile.model_validate(data).model_dump(mode="json")
+                ws.audit("candidate", "discovery.broad_settings_saved")
+    adzuna_authorized = site_rule("adzuna").discover.status == "authorized"
+    if not adzuna_authorized:
+        st.info("Adzuna broad discovery is unavailable: provider access has not been authorized.")
+    else:
+        st.caption("Adzuna requires credentials and at least one target title or keyword.")
     _employers(ws)
     with st.expander("Automatic evaluation"):
         config = ws.profile.discovery
@@ -87,20 +111,25 @@ def discovery_controls(ws: CandidateWorkspace) -> None:
                     )
                     ws.audit("candidate", "discovery.evaluation_settings_saved")
     employers = [e for e in ws.profile.discovery.employers if e.enabled]
+    authorized_source = bool(current and adzuna_authorized) or any(
+        _permitted(employer) for employer in employers
+    )
     offline = modes.current() is modes.Mode.OFFLINE
     if offline:
-        st.info("CareerPilot is offline. Job discovery cannot contact employers.")
-    if not employers:
-        st.caption("No employers are enabled for discovery.")
+        st.info("CareerPilot is offline. Job discovery cannot contact sources.")
+    if not authorized_source:
+        st.info("Job discovery is unavailable: no configured discovery source is authorized.")
+    if not employers and not current:
+        st.caption("Choose a broad-search country or optionally configure employers.")
     if last := last_discovery(ws):
         st.caption(f"Last discovery attempt: {last.at.astimezone():%Y-%m-%d %H:%M:%S}")
     if st.button(
-        "Discover jobs now", disabled=offline or not employers,
+        "Discover jobs now", disabled=offline or not authorized_source,
         key=f"discover-now-{ws.candidate.id}",
     ):
         st.session_state.pop(f"discovery-result-{ws.candidate.id}", None)
         try:
-            with st.spinner("Checking enabled employers"):
+            with st.spinner("Checking configured sources"):
                 st.session_state[f"discovery-result-{ws.candidate.id}"] = discover_now(ws)
         except (modes.ModeError, AlreadyRunning, ValueError) as error:
             st.error(str(error))
@@ -112,10 +141,12 @@ def discovery_controls(ws: CandidateWorkspace) -> None:
             )
     if result := st.session_state.get(f"discovery-result-{ws.candidate.id}"):
         st.write(
-            f"Employers checked: {len(result.employers)} · "
+            f"Sources attempted: {len(result.employers)} · "
             f"Postings retrieved: {sum(r.retrieved for r in result.employers)} · "
+            f"Excluded: {sum(r.excluded for r in result.employers)} · "
             f"New: {sum(r.saved for r in result.employers)} · "
-            f"Skipped: {sum(r.skipped for r in result.employers)} · "
+            f"Existing preserved: {sum(r.skipped + r.updated for r in result.employers)} · "
+            f"Needs verification: {sum(r.needs_verification for r in result.employers)} · "
             f"Invalid postings: {sum(r.invalid for r in result.employers)} · "
             f"Metadata updated: {sum(r.updated for r in result.employers)} · "
             f"Failed: {sum(r.error is not None for r in result.employers)}"

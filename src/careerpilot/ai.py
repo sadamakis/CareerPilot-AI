@@ -25,6 +25,7 @@ from careerpilot.answers import (
     applies,
     asked_countries,
     categorize,
+    is_demographic_answer,
     load_categories,
     plain_words,
 )
@@ -88,6 +89,8 @@ def describe_fact(fact: Fact) -> str | None:
     c = fact.content
     match fact.kind:
         case "answer":
+            if is_demographic_answer(c):
+                return None
             return f"Asked: {c['question'] or c.get('topic')} Answered: {c['answer']}"
         case "residence":
             return "Lives in " + ", ".join(filter(None, [c["city"], c["state"], c["country"]]))

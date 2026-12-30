@@ -8,12 +8,15 @@ from streamlit.testing.v1 import AppTest
 
 import careerpilot
 from careerpilot.daily import daily
+from careerpilot.db import Application, ReadinessRecord, utcnow
 from careerpilot.followup import add_message
 from careerpilot.history import record_external, submissions
-from careerpilot.packages import PackageAnswer, describe_document
-from careerpilot.policy import FormReport
+from careerpilot.kit import prepare_kit
+from careerpilot.packages import PackageAnswer, content_of, describe_document
+from careerpilot.policy import FormField, FormReport
 from careerpilot.resume import draft_profile, read_resume
 from careerpilot.safety import pause, pause_reason
+from careerpilot.schemas import ApplicationAnswer, Experience
 from careerpilot.services import evaluate_jobs
 from careerpilot.workflow import approve, move, prepare_package, request_authorization, shortlist
 
@@ -81,6 +84,108 @@ def test_extracted_qualifications_are_visible_for_review(app, ws, fictional_extr
         "Example Academy", "Mapping Tides", "Quiet Lanterns", "linkedin.com", "github.com",
     ):
         assert value in displayed
+
+
+def test_manual_facts_include_membership_and_project_fields(app):
+    open_page(app, "My facts")
+    selector = next(e for e in app.selectbox if e.label == "What do you want to add?")
+
+    selector.select("professional_membership").run()
+    assert not app.exception
+    assert any(e.label == "Association or membership" for e in app.text_input)
+    assert any(e.label == "Start year" for e in app.text_input)
+
+    selector = next(e for e in app.selectbox if e.label == "What do you want to add?")
+    selector.select("project").run()
+    assert not app.exception
+    assert any(e.label == "Project name" for e in app.text_input)
+    assert any(e.label == "What the project involved" for e in app.text_area)
+
+    selector = next(e for e in app.selectbox if e.label == "What do you want to add?")
+    selector.select("experience").run()
+    assert any(e.label == "Responsibilities, one per line" for e in app.text_area)
+    assert any(e.label == "Leadership experience, one per line" for e in app.text_area)
+    assert any(e.label == "Technologies used, one per line" for e in app.text_area)
+    assert any(e.label == "Methods and methodologies, one per line" for e in app.text_area)
+
+
+def test_application_review_fact_ids_match_my_facts_page(app, ws):
+    application = ws.session.scalar(ws.query(Application).limit(1))
+    contact = next(f for f in ws.facts("verified") if f.kind == "contact")
+    package = prepare_kit(ws, application.id)
+    answer = next(a for a in content_of(package).answers if a.question == "Email")
+    assert answer.fact_ids == [contact.id]
+    ws.session.commit()
+
+    open_page(app, "Applications")
+    table = next(
+        frame.value for frame in app.dataframe
+        if "Supporting My Facts IDs" in frame.value.columns
+    )
+    assert str(contact.id) in table["Supporting My Facts IDs"].tolist()
+
+    open_page(app, "My facts")
+    assert any(c.value == f"My Facts ID: {contact.id}" for c in app.caption)
+
+
+def test_copy_ready_information_is_available_in_the_dashboard_for_candidate_review(app, ws):
+    application = ws.session.scalar(ws.query(Application).limit(1))
+    role = ws.confirm_fact(
+        Experience(
+            title="Research Lead", company="Fictional Glass Harbor", start="2021-01",
+            responsibilities=["Reviewed fictional records."],
+            technologies=["Python"],
+        )
+    )
+    prepare_kit(ws, application.id)
+    ws.session.commit()
+
+    open_page(app, "Applications")
+    assert not app.exception
+    table = next(
+        frame.value for frame in app.dataframe
+        if {"Details", "Supporting My Facts IDs"} <= set(frame.value.columns)
+    )
+    row = table[
+        table["Supporting My Facts IDs"].apply(lambda ids: str(role.id) in ids.split(", "))
+    ]
+    assert len(row) == 1
+    assert "Reviewed fictional records." in row.iloc[0]["Details"]
+    assert any(
+        "I reviewed this information and approve this kit for my manual use" == item.label
+        for item in app.checkbox
+    )
+
+
+def test_kit_hides_demographic_answers_until_candidate_chooses_to_show_them(app, ws):
+    application = ws.session.scalar(ws.query(Application).limit(1))
+    ws.confirm_fact(ApplicationAnswer(question="Gender", answer="Fictional protected response"))
+    record = ws.session.scalar(
+        ws.query(ReadinessRecord).where(ReadinessRecord.job_id == application.job_id)
+    )
+    if record is None:
+        record = ReadinessRecord(candidate_id=ws.candidate.id, job_id=application.job_id)
+        ws.session.add(record)
+    record.published_form = FormReport(
+        fields=[FormField(name="gender", label="Gender", kind="text")]
+    ).model_dump(mode="json")
+    record.form_read_at = utcnow()
+    ws.session.flush()
+    prepare_kit(ws, application.id)
+    ws.session.commit()
+
+    open_page(app, "Applications")
+    assert not app.exception
+    assert all(
+        "Fictional protected response" not in frame.value.to_string() for frame in app.dataframe
+    )
+    assert all("Fictional protected response" not in str(text.value) for text in app.markdown)
+    next(
+        c for c in app.checkbox if c.label == "Show my saved demographic disclosures for review"
+    ).check().run()
+    assert any(
+        "Fictional protected response" in frame.value.to_string() for frame in app.dataframe
+    )
 
 
 def test_checking_rules_queues_an_exception_with_reasons(app, authorize):
@@ -169,7 +274,10 @@ def test_applying_by_hand_from_kit_to_confirmation(app, ws):
     assert any("not encrypted" in w.value for w in app.warning)
     save = next(b for b in app.button if b.label == "Save to my data folder")
     assert save.disabled
-    next(c for c in app.checkbox if c.label == "I have read this").check().run()
+    next(
+        c for c in app.checkbox
+        if c.label == "I reviewed this information and approve this kit for my manual use"
+    ).check().run()
     press("Save to my data folder")
     assert len(list(ws.settings.data_dir.rglob("kits/*.zip"))) == 1
 

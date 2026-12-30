@@ -9,7 +9,9 @@
  Adzuna                      candidate
  links, alert emails              ▲
                                   │
- resume ──► draft profile ──► confirmed facts
+ manually entered facts ──► confirmed facts ──► matching and structured application answers
+ optional resume extraction ──► review proposal ──► confirmed facts
+ approved original resume ───────────────────────► separate application attachment
 
  cli.py and dashboard/ both call services.py and workflow.py; neither holds business rules.
 ```
@@ -22,11 +24,12 @@ It is one Python application with clear module boundaries, not a set of services
 | `db.py` | Tables and constraints |
 | `workspace.py` | The only route to candidate data; enforces isolation |
 | `sources/` | Turn external sources into `JobPosting` objects |
+| `broad_discovery.py` | Conservative candidate-preference checks before H2 assessment |
 | `text.py` | HTML to text; extract requirements, pay and working arrangement |
 | `matching/` | Deterministic, explained scoring |
 | `policy.py` | Decides whether the agent may act |
 | `history.py` | Every application ever sent, and whether a job is a duplicate of one |
-| `packages.py` | Exactly what will be sent, frozen before approval |
+| `packages.py` | Frozen application answers/documents plus review-only candidate information |
 | `kit.py` | Everything the candidate needs to submit an application themselves |
 | `sites.py`, `routes.py` | What platforms and employers permit, for each way of applying |
 | `workflow.py` | Application states and who may change them |
@@ -89,6 +92,41 @@ permission.
 Each claim about a candidate is a `Fact` with a status. Only verified facts can satisfy a
 requirement. Changing a fact creates a new unverified one. Generated text must cite fact
 IDs, which makes invented experience detectable.
+
+### Candidate facts and application resumes are separate
+My Facts is the authoritative, candidate-specific record of professional qualifications and structured
+application information. It has no page-count limit. It includes employment history and accomplishments,
+education, certifications and courses, publications, skills, leadership and industry experience, work
+authorization, and confirmed answers to application questions. Facts may be entered manually and must be
+confirmed before they support matching or applications.
+
+Employment facts may separately record an explicitly entered employment status, responsibilities,
+leadership experience, technologies, and methodologies. The application kit snapshots verified candidate
+information for review and manual copying; it is not sent by the application workflow. Changes to the
+confirmed information make that snapshot stale.
+The approved original resume remains a separate attachment. No second profile store or database migration
+is used.
+
+Demographic answers are stored only when the candidate explicitly provides them. They are excluded from
+profile-file exports and job matching/scoring. Kits hide them unless the candidate separately opts in to
+showing and exporting them; the kit audit records inclusion choices, never answer values. The existing
+candidate-scoped SQLite store has no additional field-level encryption. Automatic form plans exclude
+demographic answers; a manual-kit opt-in does not authorize them for automation.
+
+The existing append-only approval audit records which information and answers were included in a confirmed
+manual-kit export, bound to the exact package hash. `approved_kit_information` returns only that selection
+while the kit remains current; earlier exports without a bound selection require renewed confirmation.
+This manual-use approval cannot authorize automatic submission.
+
+The approved resume is a separate application document: a concise summary for recruiters, normally limited
+to two pages. Preserve the original. Resume extraction is an optional onboarding convenience, not a
+prerequisite for matching or structured application preparation. Extraction proposes information for review
+and must never overwrite confirmed facts. Resume tailoring is optional and requires approval.
+
+Matching continues to use the complete available confirmed facts, not the contents or length of the resume.
+Structured application fields must use confirmed facts and approved answers; never invent a qualification or
+answer. Attach the approved resume separately. Do not assume an employer's ATS will use structured fields
+instead of parsing that attachment.
 
 ### Facts are replaced, never edited
 A correction creates a new confirmed fact and retires the old one, with a log entry that names the origin and the changed
@@ -260,6 +298,12 @@ approval, the next run inspects the form again before it does anything else.
 A kit adds no second store: it shows a frozen package, plus duplicates, limits and what is missing. It
 is out of date as soon as a fact, question, document or link changes, and then cannot be exported.
 Declarations are listed for the candidate to decide, never marked as accepted.
+
+The review-only candidate-information snapshot shows supporting fact IDs inside CareerPilot; exported
+application content omits those IDs. A generic kit warns that it may be incomplete and does not establish
+that an employer's application is complete. Published questions, previously inspected questions, and
+uninspected questions are labeled separately. Preparing or exporting a kit remains a manual handoff and
+does not submit an application or change its status.
 
 ### Two switches: the installation's mode and the candidate's mode
 The installation is `offline`, `testing` or `production`; each candidate is assisted, supervised or

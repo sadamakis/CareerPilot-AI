@@ -28,6 +28,7 @@ from careerpilot.workspace import CandidateWorkspace, digest
 LIFETIME = timedelta(hours=24)
 _APPROVED = "submission.approved"
 _WITHDRAWN = "submission.approval_withdrawn"
+_KIT_EXPORTED = "kit.exported"
 MISSING = "Waiting for your approval of exactly this application"
 
 
@@ -102,6 +103,33 @@ def record_approval(
 def record_withdrawal(ws: CandidateWorkspace, application: Application) -> None:
     ws.audit("candidate", _WITHDRAWN, application)
     ws.session.flush()
+
+
+def record_kit_approval(
+    ws: CandidateWorkspace, package: ApplicationPackage, detail: dict
+) -> None:
+    ws.get(ApplicationPackage, package.id)
+    ws.audit("candidate", _KIT_EXPORTED, package, {
+        **detail, "package_hash": package.content_hash,
+    })
+    ws.session.flush()
+
+
+def kit_approval(ws: CandidateWorkspace, package: ApplicationPackage) -> AuditEvent | None:
+    ws.get(ApplicationPackage, package.id)
+    event = ws.session.scalar(
+        ws.query(AuditEvent)
+        .where(
+            AuditEvent.entity == f"applicationpackage:{package.id}",
+            AuditEvent.action == _KIT_EXPORTED,
+            AuditEvent.actor == "candidate",
+        )
+        .order_by(AuditEvent.id.desc())
+        .limit(1)
+    )
+    if event and event.detail.get("package_hash") == package.content_hash:
+        return event
+    return None
 
 
 def approved_until(ws: CandidateWorkspace, application: Application) -> datetime | None:

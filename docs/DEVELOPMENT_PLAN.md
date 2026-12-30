@@ -483,6 +483,84 @@ Local implementation commits:
 - Only fictional documents were used. How well real resumes work is unknown.
 - Without Word, candidates make the PDFs themselves. This was tested with simulated PDFs only.
 
+## Approved candidate-data architecture and H3 requirements
+
+**Decision recorded 2026-12-29:** My Facts is the authoritative, candidate-specific source for confirmed
+professional qualifications and structured application information. It is comprehensive and has no
+two-page limit. The approved original resume remains a separate, concise application attachment; preserve
+it, and keep tailoring optional and approval-gated. Resume extraction is optional onboarding assistance,
+not a prerequisite for matching or structured application preparation, and may not replace confirmed facts.
+H2 matching continues to use all available confirmed facts; its scoring, ranking, and eligibility behavior
+are unchanged.
+
+Before any H3 implementation, inspect the existing My Facts model and dashboard for their ability to capture,
+confirm, and reuse:
+
+- Complete employment history, titles, employers, dates, responsibilities, and quantified accomplishments.
+- Education, certifications, professional courses, publications, skills, technologies, methodologies,
+  leadership, and industry experience.
+- Work authorization, salary expectations, and confirmed answers to common and employer-specific questions.
+- Mapping from those confirmed facts and approved answers into structured application fields, with the
+  approved resume attached separately.
+
+Use the existing candidate-scoped fact and answer records. Identify concrete capture or mapping gaps first,
+then propose only the smallest necessary extensions; do not create a second candidate-profile database.
+H3 must preserve candidate isolation, verification, application approval, and resume-preservation safeguards.
+Never invent qualifications or answers, and never assume an employer's ATS will rely on structured fields
+instead of parsing an uploaded resume. Additional G8.9 extraction work is out of scope unless a concrete
+H3 dependency or defect demonstrates it is required.
+
+### H3 inspection findings and implementation
+
+The pre-implementation inspection found that the existing candidate-scoped `Fact` rows, verification
+states, `My facts` page, application packages, approved-document selection, and manual handoff provide
+the right foundation. A second profile database or application state machine is not needed.
+
+The concrete gaps were:
+
+- Education facts had no start or completion year.
+- Professional memberships and projects had no structured fact types or manual entry/edit fields.
+- The deterministic application-answer planner did not map the full set of confirmed employment,
+  education, certification, course, publication, membership, project, skill, and industry facts.
+- Package answers already stored supporting fact IDs, but the candidate could not see those IDs in the
+  application review or find them on the `My facts` page.
+
+H3 adds education years and the missing membership/project fact types to the existing fact records and
+profile-file import/export. My Facts exposes manual entry and correction with year validation. Structured
+answers select individual numbered records only when unambiguous, use confirmed facts, retain their
+supporting IDs, and leave unsupported or unknown fields unanswered. No database table or migration was
+needed. The approved original resume remains a separate, unchanged attachment; kit preparation does not
+submit an application or change application status.
+
+H3 validation passed using the existing authorized local environment: the default offline pytest suite,
+the focused fact/answer/kit/dashboard and assessment regressions, and `ruff check src tests`. No
+dependencies were installed. H3 changes do not alter H2 scoring, ranking, or eligibility behavior.
+
+### H4 review provenance
+
+H4 exposes each prepared answer's existing supporting fact IDs in the internal application-kit review
+and lets candidates find those IDs on My Facts cards. Internal database identifiers are omitted from
+the exported, employer-facing application kit. H4 reuses the frozen package, current kit flow, and
+candidate-scoped facts; it adds no profile store, package format, approval flow, or submission path.
+The candidate guide explains the in-app cross-reference.
+
+H4 validation passed using the existing authorized local environment: focused H3/H4, kit, dashboard,
+and handoff regressions; the default offline pytest suite; and `ruff check src tests`. No dependencies
+were installed. Application state and history remain unchanged by preparing or reviewing a kit.
+
+### Deferred H3/H4-03: comprehensive application information preparation
+
+The approved comprehensive structured-information preparation enhancement remains Pending and High
+priority. It covers mapping the candidate's confirmed My Facts and approved answers into employer
+application fields while keeping the approved original resume separate. It is distinct from preparing
+and exporting a manual application kit and from any future browser automation or submission. Its scope
+and safeguards are recorded in the [development backlog](DEVELOPMENT_BACKLOG.md).
+
+H5 remains the next major development priority. Broad discovery builds on H1/H2 and can proceed
+independently of H3/H4-03. H5 application-form completion depends on H3/H4-03; authorized submission
+is a later step that depends on completed forms, permissions, verification, and duplicate-prevention
+safeguards. Backlog entries do not authorize external integrations, production data, or live testing.
+
 ## What costs money
 
 | Free | Possibly paid |

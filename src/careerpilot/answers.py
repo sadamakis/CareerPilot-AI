@@ -77,7 +77,25 @@ def categorize(label: str) -> Category | None:
 
 def is_sensitive(label: str) -> bool:
     """Checks every topic, not only the first match, because a miss would expose something."""
-    return any(c.sensitive and re.search(c.pattern, label, re.I) for c in load_categories())
+    return is_demographic(label) or any(
+        c.sensitive and re.search(c.pattern, label, re.I) for c in load_categories()
+    )
+
+
+def is_demographic(label: str) -> bool:
+    return any(
+        c.name == "Demographic survey"
+        and (
+            c.name.casefold() in label.casefold()
+            or re.search(c.pattern, label, re.I)
+            or re.search(r"\bdemographic\b", label, re.I)
+        )
+        for c in load_categories()
+    )
+
+
+def is_demographic_answer(content: dict) -> bool:
+    return is_demographic(f"{content.get('question') or ''} {content.get('topic') or ''}")
 
 
 def is_declaration(label: str) -> bool:
@@ -393,6 +411,456 @@ def _contact_value(label: str, contact: dict) -> str | None:
     return next((value for value, known in labels.items() if value and label in known), None)
 
 
+def _slot(label: str, properties: tuple[str, ...], section: str) -> int | None:
+    patterns = [
+        rf"\b{prop}\s*(?:name\s*)?(?:#|no\.?\s*)?(\d+)(?:st|nd|rd|th)?\b"
+        for prop in properties
+    ]
+    patterns.append(
+        rf"\b(?:{section})\s*(?:history|experience)?\s*(?:#|no\.?\s*)?"
+        rf"(\d+)(?:st|nd|rd|th)?\b"
+    )
+    for pattern in patterns:
+        if match := re.search(pattern, label, re.I):
+            number = int(match[1])
+            if 1 <= number <= 20:
+                return number
+    return None
+
+
+def _ordered(records: list[Fact], field: str, *, descending: bool = True) -> list[Fact]:
+    if field == "id":
+        descending = False
+    return sorted(
+        records,
+        key=lambda fact: (str(fact.content.get(field) or ""), fact.id),
+        reverse=descending,
+    )
+
+
+def _select_record(
+    records: list[Fact], label: str, properties: tuple[str, ...], section: str, date_field: str
+) -> Fact | None:
+    records = _ordered(records, date_field)
+    slot = _slot(label, properties, section)
+    if slot is not None:
+        return records[slot - 1] if slot <= len(records) else None
+    if re.search(r"\b(current|currently)\b", label, re.I):
+        current = [f for f in records if f.content.get("end") is None]
+        return current[0] if len(current) == 1 else None
+    if re.search(r"\b(most recent|latest|last|previous)\b", label, re.I):
+        return records[0] if records else None
+    return records[0] if len(records) == 1 else None
+
+
+def _format_experience(fact: Fact) -> str:
+    c = fact.content
+    period = f"{c['start'][:7]}–{(c['end'] or 'Present')[:7]}"
+    details = [f"{c['title']} at {c['company']} ({period})"]
+    if c.get("employment_status"):
+        details.append(f"Employment status: {c['employment_status']}")
+    if c.get("people_managed") is not None:
+        details.append(f"People managed: {c['people_managed']}")
+    for label, key in (
+        ("Responsibilities", "responsibilities"),
+        ("Leadership", "leadership"),
+        ("Technologies", "technologies"),
+        ("Methodologies", "methodologies"),
+    ):
+        if values := c.get(key):
+            details.append(f"{label}: {', '.join(values)}")
+    details.extend(c.get("highlights") or [])
+    return "; ".join(details)
+
+
+def _format_education(fact: Fact) -> str:
+    c = fact.content
+    level = c["level"].capitalize()
+    subject = f" in {c['field']}" if c.get("field") else ""
+    years = "–".join(str(c[k]) for k in ("start_year", "completion_year") if c.get(k))
+    return f"{level}{subject}, {c['institution']}" + (f" ({years})" if years else "")
+
+
+def _format_publication(fact: Fact) -> str:
+    c = fact.content
+    if c.get("citation"):
+        return c["citation"]
+    details = []
+    if c.get("authors"):
+        details.append(", ".join(c["authors"]))
+    details.append(c["title"])
+    if c.get("year"):
+        details.append(str(c["year"]))
+    if c.get("publication_name"):
+        details.append(c["publication_name"])
+    volume = c.get("volume")
+    issue = c.get("issue")
+    if volume or issue:
+        details.append(", ".join(filter(
+            None, [f"vol. {volume}" if volume else "", f"no. {issue}" if issue else ""]
+        )))
+    if c.get("pages"):
+        details.append(f"pp. {c['pages']}")
+    return "; ".join(details)
+
+
+def _format_project(fact: Fact) -> str:
+    c = fact.content
+    return "; ".join(filter(None, [
+        c["name"], c.get("role"), c.get("description"), *c.get("technologies", []),
+        *c.get("accomplishments", []),
+    ]))
+
+
+def _listed_answer(item: FormField, records: list[Fact], values: list[str]) -> Answer | None:
+    if not records or not any(values):
+        return None
+    return _fit(item, ("; ".join(value for value in values if value),), tuple(
+        fact.id for fact in records
+    ))
+
+
+def _mentions_multiple_fact_categories(label: str) -> bool:
+    categories = {
+        "employment": (
+            r"\b(employment history|work history|job history|work experience|experience|"
+            r"employers?|companies|job titles?|positions?)\b"
+        ),
+        "education": (
+            r"\b(education|degrees?|school|institution|universit(?:y|ies)|colleges?)\b"
+        ),
+        "certification": r"\b(certifications?|certificates?|licenses?)\b",
+        "professional_development": (
+            r"\b(courses?|coursework|professional development|training)\b"
+        ),
+        "publication": r"\b(publications?|research articles?)\b",
+        "professional_membership": (
+            r"\b(professional memberships?|professional associations|affiliations)\b"
+        ),
+        "project": r"\b(projects?|project work)\b",
+        "skill": r"\b(skills?|technologies|tools|methodologies)\b",
+        "industry": r"\b(industries|industry experience)\b",
+    }
+    found = {
+        kind for kind, pattern in categories.items() if re.search(pattern, label, re.I)
+    }
+    if "project" in found:
+        found.discard("skill")
+    elif (
+        found == {"employment", "skill"}
+        and _slot(
+            label,
+            ("employer", "company", "job title", "position title"),
+            "employment|work|job|position",
+        )
+        and not re.search(r"\bskills?\b", label, re.I)
+    ):
+        found.discard("skill")
+    return len(found) > 1
+
+
+def _requests_multiple_employers(label: str) -> bool:
+    count = r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)"
+    employer = r"(?:employers?|companies|organizations)"
+    numbered_employers = re.findall(
+        r"\b(?:employer|company)\s*(?:name\s*)?(?:#|no\.?\s*)?"
+        r"(\d+)(?:st|nd|rd|th)?\b",
+        label,
+        re.I,
+    )
+    if len(set(numbered_employers)) > 1:
+        return True
+    if _slot(label, ("employer", "company"), "employment|work|job|position") is not None:
+        return False
+    if not re.search(rf"\b{employer}\b", label, re.I):
+        return False
+    if re.search(r"\bhow many\b", label, re.I):
+        return True
+    return bool(
+        re.search(rf"\b(?:previous|former|prior|last|most recent)\s+{count}\s+{employer}\b",
+                  label, re.I)
+        or re.search(rf"\b{count}\s+(?:previous|former|prior|last)?\s*{employer}\b",
+                     label, re.I)
+        or re.search(rf"\b(?:list|provide|name)\s+(?:your\s+)?{count}\s+{employer}\b",
+                     label, re.I)
+    )
+
+
+def _structured_fact_answer(item: FormField, facts: list[Fact]) -> Answer | None:
+    label = item.label
+    words = plain_words(label)
+    if item.kind not in ("text", "textarea", "select", "multiselect", "lookup"):
+        return None
+    if re.match(r"\s*(do|did|are|have|has|will|would)\s+you\b", label, re.I):
+        return None
+    if _mentions_multiple_fact_categories(label) or _requests_multiple_employers(label):
+        return None
+
+    roles = _of_kind(facts, "experience")
+    if (
+        re.search(r"\b(?:employment|work|job|position)\b", label, re.I)
+        and re.search(r"\b(?:status|employment type)\b", label, re.I)
+    ):
+        slot = _slot(label, ("status", "employment type"), "employment|work|job|position")
+        ordered = _ordered(roles, "start")
+        if slot is None or slot > len(ordered):
+            return None
+        chosen = ordered[slot - 1]
+        value = chosen.content.get("employment_status")
+        return _fit(item, (value,), (chosen.id,)) if value else None
+    role_terms = (
+        "employer", "company", "job title", "position title", "start date", "end date",
+        "responsibil", "leadership", "technolog", "methodolog", "accomplish", "team size",
+        "people managed",
+    )
+    role_section = re.search(r"\b(employment history|work history|job history|work experience)\b",
+                             label, re.I)
+    role_property = next((term for term in role_terms if term in words), None)
+    project_context = re.search(r"\bprojects?\b", label, re.I)
+    if roles and (role_section or role_property) and not project_context:
+        roles = _ordered(roles, "start")
+        role_slot = _slot(label, role_terms, "employment|work|job|position")
+        list_all = role_slot is None and role_section and (
+            not role_property or re.search(r"\b(list|all|history)\b", label, re.I)
+        )
+        if list_all:
+            return _listed_answer(item, roles, [_format_experience(f) for f in roles])
+        chosen = _select_record(
+            roles, label, role_terms, "employment|work|job|position", "start"
+        )
+        if chosen is None:
+            return None
+        c = chosen.content
+        if role_property in ("employer", "company"):
+            value = c["company"]
+        elif role_property in ("job title", "position title"):
+            value = c["title"]
+        elif role_property == "start date":
+            value = str(c["start"])
+        elif role_property == "end date":
+            value = str(c["end"]) if c.get("end") else "Present"
+        elif role_property == "team size":
+            value = str(c["people_managed"]) if c.get("people_managed") is not None else None
+        elif role_property in ("responsibil", "leadership", "technolog", "methodolog"):
+            key = {
+                "responsibil": "responsibilities",
+                "leadership": "leadership",
+                "technolog": "technologies",
+                "methodolog": "methodologies",
+            }[role_property]
+            return _listed_answer(item, [chosen], c.get(key) or [])
+        else:
+            achievements = list(c.get("highlights") or [])
+            same_employer_roles = [
+                f for f in roles
+                if f.content["company"].casefold() == c["company"].casefold()
+            ]
+            related = [
+                f for f in _of_kind(facts, "accomplishment")
+                if len(same_employer_roles) == 1
+                and (f.content.get("company") or "").casefold() == c["company"].casefold()
+            ]
+            achievements.extend(f.content["text"] for f in related)
+            return _listed_answer(item, [chosen, *related], achievements)
+        return _fit(item, (value,), (chosen.id,)) if value is not None else None
+
+    education = _of_kind(facts, "education")
+    education_terms = ("degree", "school", "institution", "university", "college",
+                       "field of study", "major", "subject", "start year",
+                       "graduation year", "completion year")
+    education_section = re.search(r"\b(education history|degrees|education)\b", label, re.I)
+    education_property = next(
+        (
+            field_name
+            for field_name, pattern in (
+                ("institution", r"\b(school|institution|university|college)\b"),
+                ("field of study", r"\b(field of study|major|subject)\b"),
+                ("start year", r"\b(start year)\b"),
+                ("graduation year", r"\b(graduation year|completion year)\b"),
+                ("degree", r"\b(degree|level of education)\b"),
+            )
+            if re.search(pattern, label, re.I)
+        ),
+        None,
+    )
+    asks_degree_and_institution = (
+        re.search(r"\bdegree\b", label, re.I)
+        and re.search(r"\b(school|institution|university|college)\b", label, re.I)
+        and not re.search(r"\b(highest|most advanced)\b", label, re.I)
+    )
+    education_context = education_section or re.search(
+        r"\b(degree|institution|university|college|field of study|major|subject"
+        r"|graduation year)\b",
+        label,
+        re.I,
+    ) or re.fullmatch(r"\s*school(?:\s+(?:name|attended|or university))?\s*", label, re.I)
+    if education and education_context:
+        if asks_degree_and_institution:
+            return None
+        education = _ordered(education, "completion_year")
+        education_slot = _slot(label, education_terms, "education|degree")
+        list_all = education_slot is None and education_section and not re.search(
+            r"\b(highest|highest level)\b", label, re.I
+        ) and (
+            not education_property or re.search(r"\b(list|all|history|degrees)\b", label, re.I)
+        )
+        if list_all:
+            return _listed_answer(item, education, [_format_education(f) for f in education])
+        if re.search(r"\b(highest|most advanced)\b", label, re.I):
+            rank = {
+                "secondary": 0,
+                "associate": 1,
+                "bachelor": 2,
+                "master": 3,
+                "doctorate": 4,
+            }
+            highest = max(rank[f.content["level"]] for f in education)
+            top = [f for f in education if rank[f.content["level"]] == highest]
+            if len(top) > 1:
+                if education_property != "degree":
+                    return None
+                return _fit(
+                    item,
+                    (top[0].content["level"].capitalize(),),
+                    tuple(f.id for f in top),
+                )
+            chosen = top[0]
+        else:
+            chosen = _select_record(
+                education, label, education_terms, "education|degree", "completion_year"
+            )
+        if chosen is None:
+            return None
+        c = chosen.content
+        if education_property == "degree":
+            value = c["level"].capitalize()
+        elif education_property in ("school", "institution", "university", "college"):
+            value = c["institution"]
+        elif education_property in ("field of study", "major", "subject"):
+            value = c.get("field")
+        elif education_property == "start year":
+            value = str(c["start_year"]) if c.get("start_year") else None
+        elif education_property in ("graduation year", "completion year"):
+            value = str(c["completion_year"]) if c.get("completion_year") else None
+        else:
+            value = None
+        return _fit(item, (value,), (chosen.id,)) if value else None
+
+    collections = (
+        (r"\b(skills?|technologies|tools|methodologies)\b", "skill", "skills",
+         ("skill", "technology", "tool", "methodology"), "years", None),
+        (r"\b(certifications?|certificates?|professional licenses)\b", "certification",
+         "certifications|certificates|professional licenses",
+         ("certification", "certificate", "license"), "organization|issuer|issue date",
+         "expiration date|credential id"),
+        (r"\b(courses?|coursework|professional development|training courses)\b",
+         "professional_development", "courses|coursework|professional development|training courses",
+         ("course", "course title", "training"), "provider|completion year|completion date",
+         "topics|certificate status"),
+        (r"\b(publications?|research articles)\b", "publication",
+         "publications|research articles", ("publication", "article"),
+         "journal|publication name|publisher|year", "authors|volume|issue|pages|citation|doi"),
+        (r"\b(professional memberships?|professional associations|affiliations)\b",
+         "professional_membership",
+         "professional memberships|professional associations|affiliations",
+         ("membership", "association", "affiliation"), "role|status|start year|end year", None),
+        (r"\b(projects?|project work)\b", "project", "projects|project work",
+         ("project",), "role|description|technologies|accomplishments|url", None),
+        (r"\b(industries|industry experience)\b", "industry",
+         "industries|industry experience", ("industry",), None, None),
+    )
+    for pattern, kind, plural_terms, primary_terms, secondary_terms, tertiary_terms in collections:
+        if not re.search(pattern, label, re.I):
+            continue
+        if kind == "skill" and re.search(r"\bprojects?\b", label, re.I):
+            continue
+        records = _of_kind(facts, kind)
+        if not records:
+            continue
+        plural = re.search(rf"\b(?:{plural_terms})\b", label, re.I)
+        slot = _slot(label, primary_terms, kind)
+        if slot is None and (plural or re.search(r"\b(list|all|describe)\b", label, re.I)):
+            if kind == "project" and re.search(r"\bdescribe\b", label, re.I):
+                values = [_format_project(f) for f in records]
+            elif kind == "publication":
+                values = [_format_publication(f) for f in records]
+            else:
+                primary = {
+                    "professional_development": "course_title",
+                    "publication": "title",
+                }.get(kind, "name")
+                values = [f.content[primary] for f in records]
+            return _listed_answer(item, records, values)
+        properties = tuple(filter(None, primary_terms + tuple(
+            term for terms in (secondary_terms, tertiary_terms) if terms
+            for term in terms.split("|")
+        )))
+        chosen = _select_record(records, label, properties, kind, "id")
+        if chosen is None:
+            return None
+        c = chosen.content
+        detail_fields = {
+            "skill": {"years": ("years",)},
+            "certification": {
+                "organization": ("organization", "issuer"),
+                "issue_date": ("issue date",),
+                "expiration_date": ("expiration date",),
+                "credential_id": ("credential id",),
+            },
+            "professional_development": {
+                "provider": ("provider",),
+                "completion_year": ("completion year",),
+                "completion_date": ("completion date",),
+                "topics": ("topics",),
+                "certificate_status": ("certificate status",),
+            },
+            "publication": {
+                "publication_name": ("journal", "publication name", "publisher"),
+                "year": ("year",),
+                "authors": ("authors",),
+                "volume": ("volume",),
+                "issue": ("issue",),
+                "pages": ("pages", "page range"),
+                "citation": ("citation",),
+                "doi": ("doi",),
+            },
+            "professional_membership": {
+                "role": ("role",),
+                "status": ("status",),
+                "start_year": ("start year",),
+                "end_year": ("end year",),
+            },
+            "project": {
+                "role": ("role",),
+                "description": ("description",),
+                "technologies": ("technologies", "methods"),
+                "accomplishments": ("accomplishments", "achievements"),
+                "url": ("url", "website"),
+            },
+        }.get(kind, {})
+        detail = next(
+            (
+                field
+                for field, aliases in detail_fields.items()
+                if any(alias in words for alias in aliases)
+            ),
+            None,
+        )
+        primary = {
+            "professional_development": "course_title",
+            "publication": "title",
+        }.get(kind, "name")
+        value = c.get(detail or primary)
+        if kind == "project" and re.search(r"\bdescribe\b", label, re.I):
+            value = _format_project(chosen)
+        elif isinstance(value, list):
+            value = "; ".join(map(str, value))
+        elif value is not None:
+            value = str(value)
+        return _fit(item, (value,), (chosen.id,)) if value else None
+    return None
+
+
 def skills_mentioned(text: str, facts: list[Fact]) -> list[Fact]:
     return [
         f
@@ -440,7 +908,7 @@ def find_answer(item: FormField, facts: list[Fact], context: JobContext) -> Answ
 
     category = categorize(item.label)
     if category is None or not category.asks or not re.search(category.asks, item.label, re.I):
-        return None
+        return _structured_fact_answer(item, facts)
     if category.rule == "todays_date":
         return _todays_date(item)
     if category.rule and (found := _BY_NAME[category.rule](item, facts, context)):
@@ -457,7 +925,7 @@ def find_answer(item: FormField, facts: list[Fact], context: JobContext) -> Answ
                         continue
                 if answer:
                     return answer
-    return None
+    return _structured_fact_answer(item, facts)
 
 
 @dataclass
